@@ -22,6 +22,8 @@ The [sender](../apps/sender.cpp) and [receiver](../apps/receiver.cpp) run as ind
 
 The [benchmark](../benchmarks/main.cpp) drives the same scheduling and window logic from a synthetic trace. Its link abstraction provides either a virtual clock and simulated arrivals, or connected UDP sockets with real elapsed time. The [two-path driver](../benchmarks/paths.cpp) uses a separate routing controller. Running the ordinary sender does not enable multipath.
 
+The [network API](NETWORK.md) shares one or two sockets across peers. Each peer owns its own multipath controller with a queue, separate congestion windows, a bounded receive history and per-route handshake state. The node polls the sockets and returns application events by value. The [network example](../apps/node.cpp) combines socket readability with the earliest handshake, transport or expiry timer.
+
 ## Ownership and interfaces
 
 ```mermaid

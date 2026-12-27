@@ -34,7 +34,10 @@ class Multipath {
     unsigned retries = 0;
   };
   Routing mode_;
-  Queue queue_{128};
+  Policy policy_;
+  Queue queue_;
+  std::string probe_payload_;
+  std::array<bool, 2> joined_{true, true};
   std::array<Route, 2> routes_;
   std::map<uint32_t, Delivery> pending_;
   RouteStats stats_;
@@ -46,7 +49,17 @@ class Multipath {
   std::array<Time, 2> deferred_{};
 
 public:
-  explicit Multipath(Routing mode) : mode_(mode) {}
+  explicit Multipath(Routing mode, Policy policy = Policy::adaptive,
+                     SchedulerOptions options = {},
+                     std::string probe_payload = "?");
+  // Only paths that have completed the handshake
+  // may carry data. Liveness after admission is controlled by probes.
+  void set_joined(size_t path, bool joined) { joined_.at(path) = joined; }
+  size_t available(Time now) {
+    queue_.expire(now);
+    return queue_.available();
+  }
+  bool drained() const { return !queue_.size() && pending_.empty(); }
   Admission submit(const Message &message, Time now);
   std::vector<Transmission> poll(Time now);
   void acknowledge(size_t path, const Packet &ack, Time now);

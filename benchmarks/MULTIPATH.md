@@ -43,6 +43,10 @@ Each row uses 5 seconds of traffic followed by 1 second of drain. Seeds 11, 23, 
 
 Delays are one-way. Loss applies to data and ACKs independently. Forward bytes include PulseRoute headers, retransmissions, critical copies and probes. Per-path transmissions exclude probes. The timeout ratio measures missing ACK feedback. It cannot distinguish data loss from late or lost feedback. A missed probe can also arise from delay or loss on a working path.
 
+## Application integration
+
+The [Node API](../docs/NETWORK.md) uses this controller with one or two joined paths, per-peer queues and session-scoped ACKs. Network probes carry the 21-byte session envelope. The benchmark keeps its original one-byte probe and default adaptive policy for reproducibility.
+
 ## Live transport
 
 ```bash

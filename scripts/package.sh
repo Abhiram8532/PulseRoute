@@ -8,7 +8,7 @@ if [[ $(uname -sm) != "Linux x86_64" ]]; then
   exit 1
 fi
 tar -czf "build/$archive" docs/CLI.md benchmarks/{run,paths,lab,ablation}.py \
-  build/release/{sender,receiver,demo,session_example,pulse_bench,pulse_paths}
+  build/release/{sender,receiver,demo,session_example,pulse_node,pulse_bench,pulse_paths}
 (
   cd build
   sha256sum "$archive" > "$archive.sha256"
@@ -18,6 +18,7 @@ tar -czf "build/$archive" docs/CLI.md benchmarks/{run,paths,lab,ablation}.py \
 stage=$(mktemp -d "$PWD/build/package.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 tar -xzf "build/$archive" -C "$stage"
+python3 tests/network.py "$stage/build/release/pulse_node" 127.0.0.1
 python3 tests/processes.py "$stage/build/release" processes
 cd "$stage"
 build/release/demo

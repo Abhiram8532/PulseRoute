@@ -13,6 +13,8 @@ build/release/session_example
 
 For a two-process demo, run `build/release/receiver 9000`. Once it prints `READY`, run `build/release/sender 9000 100` from a second terminal in the same directory and Linux environment. Expect brake, gps-new and diagnostics, in that order. The sender reports two acknowledgments and the receiver exits after a short grace period.
 
+Current `main` artifacts also include `pulse_node`. In separate terminals, run `build/release/pulse_node serve 127.0.0.1 9000` and `build/release/pulse_node request 127.0.0.1 9000 "hello"`. The client checks and prints the echo. Stop the server with Ctrl+C. See the [network guide](https://github.com/Abhiram8532/PulseRoute/blob/main/docs/NETWORK.md) for remote use.
+
 Run experiments from the extraction directory. Each command replaces its own output CSVs.
 
 ```bash

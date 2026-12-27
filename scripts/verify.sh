@@ -36,6 +36,7 @@ cmake --install "$build" --prefix "$PWD/$build/stage"
 cmake -S examples -B "$build/consumer" -G Ninja -DCMAKE_PREFIX_PATH="$PWD/$build/stage"
 cmake --build "$build/consumer"
 "$build/consumer/consumer"
+python3 tests/network.py "$build/consumer/network_consumer" 127.0.0.1
 python3 tests/dashboard_checks.py -v
 out="$build/replay"
 python3 benchmarks/run.py --binary "$build/pulse_bench" --out "$out"

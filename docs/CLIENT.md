@@ -1,4 +1,6 @@
-# C++ client API
+# C++ loopback client API
+
+For concurrent, bidirectional or remote sessions, use the [Node API](NETWORK.md). It shares message options with this client and has a separate wire envelope.
 
 Use [Client and SessionReceiver](../include/pulseroute/session.hpp) for one-way messages on IPv4 loopback. Each object owns a nonblocking socket and belongs to one event loop. The [runnable example](../examples/session.cpp) keeps both peers in one process. In separate processes, pass the receiver's bound port to the client.
 

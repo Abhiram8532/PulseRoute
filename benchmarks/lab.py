@@ -29,8 +29,10 @@ def enter(name):
 
 
 @contextlib.contextmanager
-def endpoints(profile=None):
+def network_pair(profile=None):
+    """Yield the two namespace names and IPv4 addresses while the link exists."""
     with contextlib.ExitStack() as cleanup:
+        names = [None, None]
         hosts = ['127.0.0.1', '127.0.0.1']
         if profile:
             check_capabilities()
@@ -44,7 +46,6 @@ def endpoints(profile=None):
             run('ip', '-n', names[0], 'link', 'add', 'pr0', 'type', 'veth',
                 'peer', 'name', 'pr1', 'netns', names[1])
 
-        sockets = []
         for i, host in enumerate(hosts):
             with enter(names[i]) if profile else contextlib.nullcontext():
                 if profile:
@@ -59,6 +60,15 @@ def endpoints(profile=None):
                     if loss:
                         args += ['loss', f'{loss/10000:.4f}%']
                     run(*args, 'rate', f'{kbps}kbit')
+        yield names, hosts
+
+
+@contextlib.contextmanager
+def endpoints(profile=None):
+    with network_pair(profile) as (names, hosts), contextlib.ExitStack() as cleanup:
+        sockets = []
+        for name, host in zip(names, hosts):
+            with enter(name) if name else contextlib.nullcontext():
                 sock = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
                 sock.bind((host, 0))
                 sockets.append(sock)

@@ -1,4 +1,4 @@
-"""Smoke-test the two benchmark drivers on a disposable Linux NetEm host."""
+"""Smoke-test network sessions and both benchmark drivers on a disposable Linux NetEm host."""
 import csv
 from pathlib import Path
 import subprocess
@@ -34,7 +34,25 @@ def trial(folder, *, multipath=False, blackout=False):
                 raise AssertionError(row)
 
 
+def network_sessions():
+    # Both processes use the installed-style CLI with independent network stacks.
+    sys.path.insert(0, str(ROOT / "benchmarks"))
+    sys.path.insert(0, str(ROOT / "tests"))
+    from lab import network_pair, run
+    from network import echo
+
+    with network_pair((10000, 5000, 0, 0)) as (names, hosts):
+        prefixes = [["ip", "netns", "exec", name] for name in names]
+        binary = ROOT / "build/release/pulse_node"
+        echo(binary, hosts[0], *prefixes)
+        for i, name in enumerate(names):
+            run("ip", "-n", name, "-6", "address", "add", f"2001:db8::{i+1}/64",
+                "dev", f"pr{i}", "nodad")
+        echo(binary, "2001:db8::1", *prefixes)
+
+
 if __name__ == "__main__":
+    network_sessions()
     with tempfile.TemporaryDirectory() as tmp:
         trial(Path(tmp))
         trial(Path(tmp), blackout=True)

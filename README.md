@@ -5,7 +5,9 @@
 
 **Deadline-aware UDP transport for C++20 on Linux.** PulseRoute schedules messages by their remaining lifetime, size and expected value. It can replace a queued position update, retry an unacknowledged alert while it can still arrive on time, or move traffic to a second path after a failure.
 
-[Client API](docs/CLIENT.md) · [Wire protocol](docs/PROTOCOL.md) · [Architecture](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) · [Verification](docs/VERIFICATION.md)
+[Network API](docs/NETWORK.md) · [Loopback client](docs/CLIENT.md) · [Wire protocol](docs/PROTOCOL.md) · [Architecture](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) · [Verification](docs/VERIFICATION.md)
+
+**[Network sessions](docs/NETWORK.md)** on `main` support concurrent IPv4 and IPv6 clients, two-way messages, automatic reconnection and optional two-path failover. Use trusted networks. Payloads are unencrypted and peers are unauthenticated.
 
 **[Adaptive Scheduler 2.0](benchmarks/SCHEDULER.md)** is available on `main` as an opt-in policy. It recovers timing feedback after message expiry and schedules fragmented messages by their remaining cost. The v1.1 release and the default client still use the original adaptive scheduler.
 
@@ -23,9 +25,27 @@ python3 scripts/demo.py
 
 The demo builds the C++ targets, sends three messages, drops an acknowledgment and verifies that the receiver delivers the retried message once. It then replays 60 simulation trials against the checked-in results. See [expected output and interpretation](docs/DEMO.md).
 
+## Exchange messages between processes
+
+Build the [network example](apps/node.cpp) from the current source tree.
+
+```bash
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release --target pulse_node
+./build/release/pulse_node serve 127.0.0.1 9000
+```
+
+After the server prints `READY 9000`, run this in another terminal from the repository root.
+
+```bash
+./build/release/pulse_node request 127.0.0.1 9000 "vehicle 7 online"
+```
+
+The client verifies and prints the echoed message. Use `::1` for IPv6 or a reachable private address on a second machine. See the [network guide](docs/NETWORK.md) for WSL 2, event loops, two-path configuration and session limits.
+
 ## Use the library
 
-Build the [complete client example](examples/session.cpp) and run it locally.
+For two-way traffic, use [`pulse::Node`](include/pulseroute/network.hpp). For a one-way loopback session, build the [complete client example](examples/session.cpp) and run it locally.
 
 ```bash
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -60,7 +80,7 @@ Other CMake projects can link `PulseRoute::pulseroute` through `add_subdirectory
 | Telemetry | Smoothed RTT, RTT jitter, queue delay, timeout ratio and acknowledged delivery rate |
 | Multipath | Independent path probes, failover and selective replication through the [two-path API](benchmarks/MULTIPATH.md) |
 
-The session API targets trusted loopback applications. The multipath driver supports simulated links, connected UDP sockets and Linux network namespaces. The protocol provides no peer authentication, encryption, persistent duplicate history or hard real-time guarantee.
+The original `Client` and `SessionReceiver` use loopback. The `Node` API supports network peers and integrates the multipath controller. The benchmark drivers support simulated links, connected UDP sockets and Linux network namespaces. The protocol provides no peer authentication, encryption, persistent duplicate history or hard real-time guarantee.
 
 ## Benchmark results
 

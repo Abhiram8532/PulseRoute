@@ -1,6 +1,6 @@
 # Adaptive Scheduler 2.0
 
-Use `pulse::Policy::adaptive_v2` to combine extended feedback with message-level scheduling. The original `adaptive` policy remains the default. This is a single-path policy. The two-path controller has its own probes and ranking logic.
+Use `pulse::Policy::adaptive_v2` to combine extended feedback with message-level scheduling. The original `adaptive` policy remains the default. The study below uses a single path. The [network API](../docs/NETWORK.md) can also select this queue policy within its multipath controller, which has its own probes and path ranking logic.
 
 ## What changed in the results
 

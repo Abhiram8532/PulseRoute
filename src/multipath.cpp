@@ -23,8 +23,20 @@ double rank(const Message &m, Time now, const Budget &b, const Congestion &cc) {
          ((m.packet.data.size() + 12) * (1 + eta / left) * (1 + load));
 }
 } // namespace
+Multipath::Multipath(Routing mode, Policy policy, SchedulerOptions options,
+                     std::string probe_payload)
+    : mode_(mode), policy_(policy), queue_(128, options),
+      probe_payload_(std::move(probe_payload)) {
+  if (probe_payload_.empty() || probe_payload_.size() > max_payload)
+    throw std::invalid_argument("invalid probe size");
+  if (policy_ == Policy::adaptive_v2)
+    for (auto &r : routes_)
+      r.window =
+          Window(0, 200ms, RetryPolicy::until_deadline, Feedback::extended);
+}
 bool Multipath::enabled(size_t i) const {
-  return mode_ != (i == 0 ? Routing::secondary : Routing::primary);
+  return joined_[i] &&
+         mode_ != (i == 0 ? Routing::secondary : Routing::primary);
 }
 Budget Multipath::budget(size_t i) const {
   auto &path = routes_[i];
@@ -44,7 +56,7 @@ void Multipath::acknowledge(size_t i, const Packet &p, Time now) {
   if (!enabled(i) || p.kind != Kind::ack)
     return;
   bool outstanding = r.window.outstanding(p.id);
-  if (outstanding)
+  if (outstanding || policy_ == Policy::adaptive_v2)
     r.window.acknowledge(p, now);
   if (p.id & probe_bit) {
     if (!outstanding)
@@ -103,14 +115,14 @@ void Multipath::start_probe(size_t i, Time now,
   auto &r = routes_[i];
   auto b = budget(i);
   if (r.probe || now < r.probe_due || now < r.window.control().ready() ||
-      b.bytes < 13 || !b.allow_reliable)
+      b.bytes < 12 + probe_payload_.size() || !b.allow_reliable)
     return;
   auto &mon = r.window.monitor();
   auto wait =
       mon.samples() && r.up ? std::clamp(2 * mon.rto(), 150ms, 2000ms) : 800ms;
   r.probe = probe_bit | (++sequence_[i] << 1) | uint32_t(i);
   r.probe_due = now + 250ms;
-  Message ping{{r.probe, "?", Kind::reliable}, now + wait + 1s, 1};
+  Message ping{{r.probe, probe_payload_, Kind::reliable}, now + wait + 1s, 1};
   r.window.track(ping, now, 0, wait, true);
   out.push_back({i, ping.packet, Reason::probe, 0});
 }
@@ -149,7 +161,7 @@ std::vector<Transmission> Multipath::poll(Time now) {
         continue;
       if (pending_.size() >= 512)
         b.allow_reliable = false;
-      if (auto m = queue_.candidate(Policy::adaptive, now, b)) {
+      if (auto m = queue_.candidate(policy_, now, b)) {
         // A ready but late link must not steal work from a path that
         // can still deliver once its pacing interval ends.
         size_t other = 1 - i;
@@ -185,7 +197,7 @@ std::vector<Transmission> Multipath::poll(Time now) {
     auto b = budget(i);
     if (pending_.size() >= 512)
       b.allow_reliable = false;
-    auto m = queue_.take(Policy::adaptive, now, b).value();
+    auto m = queue_.take(policy_, now, b).value();
     auto &p = m.packet;
     w.track(m, now);
     out.push_back({i, p, Reason::original, 0});
@@ -197,7 +209,7 @@ std::vector<Transmission> Multipath::poll(Time now) {
     auto j = 1 - i;
     auto &other = routes_[j];
     auto alt = budget(j);
-    if (mode_ == Routing::redundant && m.priority >= 80 &&
+    if (mode_ == Routing::redundant && enabled(j) && m.priority >= 80 &&
         p.data.size() <= 256 && other.up &&
         other.window.control().ready() <= now && fits(m, alt) &&
         eta_ms(m, alt) <= remaining(m, now)) {
@@ -219,8 +231,8 @@ Time Multipath::wake(Time now) {
     auto &r = routes_[i];
     auto b = budget(i);
     auto ready = std::max(now, r.window.control().ready());
-    next = std::min(next, r.window.wake(queue_, Time::max()));
-    if (!r.probe && b.bytes >= 13 && b.allow_reliable)
+    next = std::min(next, r.window.wake(queue_, Time::max(), policy_));
+    if (!r.probe && b.bytes >= 12 + probe_payload_.size() && b.allow_reliable)
       next = std::min(next, std::max(ready, r.probe_due));
     if (!r.up)
       continue;
@@ -230,7 +242,7 @@ Time Multipath::wake(Time now) {
         next = std::min(next, ready);
     if (pending_.size() >= 512)
       b.allow_reliable = false;
-    if (queue_.fits(b))
+    if (queue_.fits(b, policy_))
       next = std::min(next, std::max(ready, deferred_[i]));
   }
   return next;

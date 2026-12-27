@@ -1,0 +1,107 @@
+# Network sessions
+
+Use [`pulse::Node`](../include/pulseroute/network.hpp) for two-way UDP messaging between Linux processes. A node owns one or two nonblocking sockets. It can initiate connections, accept clients when configured to listen, or do both. Each peer has its own queue, retransmission state, path measurements and receive history.
+
+**Use a trusted network.** The protocol carries plaintext. Address checks and session identifiers help reject unrelated or delayed datagrams. They do not authenticate a peer or prevent on-path manipulation. Keep the example server off the public Internet.
+
+## Try an exchange
+
+Build the tool from the repository root on Linux or Ubuntu under WSL 2.
+
+```bash
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release --target pulse_node
+```
+
+Run the server in one terminal. Port zero selects a free port. A fixed port is convenient for a second machine.
+
+```bash
+./build/release/pulse_node serve 127.0.0.1 9000
+```
+
+In another terminal, send a request and check the echoed response.
+
+```bash
+./build/release/pulse_node request 127.0.0.1 9000 "vehicle 7 online"
+```
+
+The server prints `READY 9000` and serves concurrent requests until interrupted. The client checks both the stream and the returned bytes before printing `vehicle 7 online`. It exits with a nonzero status on failure. Both commands use Adaptive Scheduler 2.0. For IPv6 use `::1` in both commands.
+
+For two computers, build the tool on both, bind the server to its reachable LAN address, then use that address on the client. The network must route UDP to the chosen port. In WSL 2 the default NAT network can prevent incoming LAN traffic. A mirrored WSL network with an appropriate Windows and Hyper-V firewall rule, or a directly reachable Linux host, can receive the connection. A Windows TCP port proxy cannot carry UDP. Bind only to the intended interface.
+
+## Embed the library
+
+Link [`PulseRoute::pulseroute`](CLIENT.md#cmake-integration). Use one event loop per node and serialize access. Here is a listener that accepts IPv4 and IPv6 peers concurrently.
+
+```cpp
+#include <pulseroute/network.hpp>
+
+pulse::Node listener({"127.0.0.1", 9000},
+                     {.listen = true, .max_peers = 32},
+                     pulse::Address{"::1", 9000});
+```
+
+A client may connect over either family. For a two-path connection, supply two local bindings and two destinations belonging to the same listener. Replace loopback literals with addresses on separate links to test route diversity.
+
+```cpp
+pulse::Node peer({"127.0.0.1", 0},
+                 {.replicate_critical = true,
+                  .policy = pulse::Policy::adaptive_v2},
+                 pulse::Address{"::1", 0});
+auto id = peer.connect({"127.0.0.1", 9000}, pulse::Address{"::1", 9000});
+```
+
+A single remote address selects a matching local family. With two destinations, their order matches the client's local bindings. Each side learns a return route on the receiving socket. The first joined route opens the session. The other route can join later. Listening defaults to off. Addresses are numeric IPv4 or unscoped IPv6 literals. Use concrete unicast destinations and nonzero remote ports.
+
+### Event loop
+
+`connect()` returns a local handle immediately. Call `poll()` to start the handshake, then submit messages on the connected event. A server can use its own handle to send data at any time while connected, including before the first client message.
+
+```cpp
+for (const auto &event : peer.poll()) {
+    if (event.peer == id && event.type == pulse::EventType::connected) {
+        auto result = peer.send(id, "ready", {.stream = 7, .priority = 95});
+        if (result == pulse::Admission::full) {
+            // Retain the payload and try again after progress.
+        }
+    }
+}
+```
+
+Poll repeatedly. Watch each `native_handle(i)` for readability and use the absolute steady-clock deadline from `wake()` to arm a timer. Recompute it after sending or connecting. A single call reads at most 64 datagrams per socket and services every peer. A due timer means poll again. See [the echo tool](../apps/node.cpp) for a complete single-socket loop.
+
+| Event | Meaning |
+|---|---|
+| `connected` | First route established. A new connection after recovery also emits this event. |
+| `message` | `delivery.stream` and `delivery.payload` contain one complete message. |
+| `reconnecting` | The initiator detected inactivity. The local handle survives, and the old transport state is discarded. |
+| `timed_out` | Opening or recovery expired, or an established session expired without recovery. The handle is gone. |
+| `closed` | A remote close arrived. The handle is gone. |
+
+`send()` copies admitted bytes. It returns `accepted`, `replaced`, `full` or `invalid` using the same [message options](CLIENT.md#message-options) as the loopback client. A queue accepts a fragmented payload as one batch. Stream replacement applies only to an unsent single fragment. Arrival order may differ from submission order.
+
+### Limits and recovery
+
+| Resource | Behavior |
+|---|---|
+| Peer table | 64 peers by default, including pending handshakes. Local overflow throws `std::length_error`. Excess incoming handshakes are ignored. |
+| Per-peer queue | 128 datagrams. Each application message spans 1–64 fragments of up to 1,157 bytes each, or 74,048 bytes total. |
+| History | A sliding 4,096-packet window per direction. Older ranges, including incomplete ones, are discarded. A delayed packet below the window is ignored. |
+| Packet IDs | Each direction uses IDs 1 through 2,147,483,647 per session, including queued replacements. A batch crossing the limit returns `invalid`. Start a fresh connection before exhaustion. |
+| Timers | The opening and recovery attempt each default to 10 seconds. HELLO retries back off from 100 ms to one second. The established idle timeout defaults to five seconds. Path probes keep healthy idle sessions alive. |
+| Reconnect | Enabled on the initiator by default. A new handshake gets fresh identifiers. The listener assigns its own new handle. Pending data is never automatically replayed across sessions. |
+
+Use `info(id)` to inspect current path addresses, join status, RTT, failure and recovery counters, queue statistics and transport outcomes. Route selection uses [Multipath](../benchmarks/MULTIPATH.md) with the configured queue policy. Optional replication requires priority at least 80, a reliable payload of at most 225 application bytes and sufficient time and credit on the alternate path. Each copy is acknowledged on its own path. Both share the same reassembly and duplicate history.
+
+`drained(id)` means no queued or pending reliable work remains. Expired and exhausted messages also leave the transport. Application-level success requires an application reply. `close(id)` immediately discards local state and sends a best-effort close on each joined path. A missed close is handled by inactivity timers. Destroying a node closes its sockets. A lost session does not guarantee exactly-once application behavior across reconnects.
+
+## Verification
+
+Build all test targets and run the networking subset with
+
+```bash
+cmake --build build/release
+ctest --test-dir build/release -R '^network_' --output-on-failure
+```
+
+[Lifecycle tests](../tests/network.cpp) check full-size binary delivery, backpressure, concurrent address families, a 4,352-message session, restart recovery, resource cleanup, wrong-source rejection, replication and failover through a controlled UDP relay. [Process tests](../tests/network.py) launch three concurrent clients. Main-branch CI also runs both address families across [two Linux network namespaces](../tests/netem.py) connected by a rate-limited virtual Ethernet pair. This emulates separate network stacks on one kernel.
