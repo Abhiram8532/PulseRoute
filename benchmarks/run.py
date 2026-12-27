@@ -20,7 +20,10 @@ PROFILES = {
                 (10000, 30000, 5000, 10000)],
 }
 POLICIES = ['fifo', 'priority', 'edf', 'adaptive']
-ALL_POLICIES = [*POLICIES, "wfq"]
+ALL_POLICIES = [*POLICIES, "wfq", "adaptive_v2"]
+ABLATIONS = ['no-probes', 'deadline-only', 'fixed-ranking', 'no-decay', 'no-fairness', 'v1-ranking']
+FEEDBACK = ['probes_sent', 'probe_acks', 'probes_lost', 'late_samples',
+            'srtt_ms', 'delivery_bps', 'pacing_bps']
 HOST = ['cpu_pct', 'cpu_ms', 'peak_rss_kib', 'dispatch_ns']
 SUMMARY = ['dsr', 'udr', 'useful_goodput_bps', 'retry_ratio', 'avg_ms', 'p50_ms',
            'p95_ms', 'p99_ms', 'jain_dsr', 'queue_expiry_ratio']
@@ -40,6 +43,8 @@ def trial(args, profile, seed, index):
     with context as fds:
         params = [n for phase in profile for n in phase] if sim else ['udp', *fds]
         command = [args.binary, index, seed, args.duration_ms, *params]
+        if getattr(args, 'ablation', None):
+            command.append('--' + args.ablation)
         result = subprocess.run(list(map(str, command)), pass_fds=fds, text=True,
                                 stdout=subprocess.PIPE, check=True,
                                 timeout=args.duration_ms / 1000 + 30)
@@ -53,6 +58,8 @@ def main():
     parser.add_argument('--mode', choices=['sim', 'loopback', 'netem'], default='sim')
     parser.add_argument('--policies', choices=ALL_POLICIES, nargs='+', default=POLICIES,
                         help='Select schedulers. The default reproduces the original four policies.')
+    parser.add_argument('--ablation', choices=ABLATIONS,
+                        help='Disable one component of adaptive_v2 for a controlled comparison.')
     parser.add_argument('--seeds', nargs='+', type=int, default=[11, 23, 37, 53, 71])
     parser.add_argument('--duration-ms', type=int, default=5000)
     settings = parser.add_mutually_exclusive_group()
@@ -81,7 +88,9 @@ def main():
 
     if len(set(args.policies)) != len(args.policies):
         parser.error('each policy may be selected only once')
-    runs, profiles, summary = [], [], []
+    if args.ablation and args.policies != ['adaptive_v2']:
+        parser.error('--ablation requires --policies adaptive_v2 alone')
+    runs, profiles, summary, feedback = [], [], [], []
     for scenario, phases in scenarios.items():
         groups = {p: [] for p in args.policies}
         for seed in args.seeds:
@@ -91,11 +100,17 @@ def main():
                 key = dict(mode=args.mode, scenario=scenario, policy=policy, seed=seed,
                            duration_ms=args.duration_ms, drain_ms=1000,
                            phases='|'.join(':'.join(map(str, p)) for p in phases))
+                if args.ablation:
+                    key['ablation'] = args.ablation
+                if policy == 'adaptive_v2':
+                    feedback.append({**key, **{k: row.pop(k) for k in FEEDBACK}})
                 profiles.append({**key, **{k: row.pop(k) for k in HOST}})
                 runs.append({**key, **row})
                 groups[policy].append(row)
         for policy, group in groups.items():
             entry = dict(mode=args.mode, scenario=scenario, policy=policy, trials=len(group))
+            if args.ablation:
+                entry['ablation'] = args.ablation
             for name in SUMMARY:
                 values = [float(r[name]) for r in group if r[name]]
                 entry['mean_' + name] = f'{statistics.mean(values):.6f}' if values else ''
@@ -103,6 +118,8 @@ def main():
             summary.append(entry)
         print(f'{scenario} complete', flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
+    if feedback:
+        write(args.out / 'feedback.csv', feedback)
     write(args.out / 'runs.csv', runs)
     write(args.out / 'profile.csv', profiles)
     write(args.out / 'summary.csv', summary)

@@ -33,6 +33,23 @@ The [example CMake project](../examples/CMakeLists.txt) uses `find_package(Pulse
 
 The example sleeps briefly between polls. An event loop can monitor `native_handle()` for readability and use `client.wake()` to schedule pending work. Call `poll()` after submission. Calls must be serialized. A socket error raises `std::system_error`.
 
+## Adaptive Scheduler 2.0
+
+Use the new scheduler on both reliable and best-effort streams by choosing it when constructing the client. The receiver handles either policy automatically.
+
+```cpp
+using namespace std::chrono_literals;
+pulse::Client client(pulse::Policy::adaptive_v2, {
+    .max_wait = 100ms,
+    .fairness_interval = 16,
+    .decay = true,
+});
+```
+
+The options shown are the defaults. A negative wait is invalid. Set `fairness_interval` to zero to disable reserved service or `decay` to false to keep the original message value until expiry. The `fixed_estimates` experiment switch freezes ranking estimates only. See the [algorithm and comparison](../benchmarks/SCHEDULER.md).
+
+With v2, `window().probe_acks` and `window().late_samples` count additional timing feedback separately from confirmed data. Pending probes can delay drain for up to two seconds. Use a current receiver to acknowledge them. The default constructor continues to select `Policy::adaptive` without probes.
+
 ## Message options
 
 | Field | Semantics |

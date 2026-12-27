@@ -23,8 +23,8 @@ constexpr uint32_t session_frames = 4096;
 
 class Client {
   Endpoint socket_;
-  Queue queue_{128};
-  Window window_{3, 200ms, RetryPolicy::estimated_arrival};
+  Queue queue_;
+  Window window_;
   State state_ = State::idle;
   Policy policy_;
   uint16_t port_ = 0;
@@ -33,7 +33,13 @@ class Client {
   void control(State state);
 
 public:
-  explicit Client(Policy policy = Policy::adaptive) : policy_(policy) {}
+  explicit Client(Policy policy = Policy::adaptive,
+                  SchedulerOptions options = {})
+      : queue_(128, options),
+        window_(3, 200ms, RetryPolicy::estimated_arrival,
+                policy == Policy::adaptive_v2 ? Feedback::extended
+                                              : Feedback::deadline),
+        policy_(policy) {}
   void connect(uint16_t port);
   Admission send(std::string_view payload, MessageOptions options = {});
   void poll();
@@ -41,7 +47,7 @@ public:
   bool close();
   State state() const { return state_; }
   int native_handle() const { return socket_.native_handle(); }
-  Time wake() { return window_.wake(queue_, Clock::now()); }
+  Time wake() { return window_.wake(queue_, Clock::now(), policy_); }
   const Window &window() const { return window_; }
   Stats queue_stats() const { return queue_.stats(); }
 };

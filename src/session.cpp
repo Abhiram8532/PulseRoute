@@ -3,7 +3,7 @@
 
 namespace pulse {
 namespace {
-enum class Op : uint8_t { open = 1, data, close };
+enum class Op : uint8_t { open = 1, data, close, probe };
 std::string frame(Op op, uint32_t session, uint32_t stream = 0,
                   uint32_t first = 0, size_t index = 0, size_t count = 0) {
   std::string out = "PS\1";
@@ -75,6 +75,8 @@ Admission Client::send(std::string_view data, MessageOptions o) {
         o.priority};
     m.stream = o.stream;
     m.utility = o.utility;
+    if (count > 1)
+      m.fragment_group = first;
     if (o.replace)
       m.replacement_key = o.stream;
     result = queue_.try_push(m, now);
@@ -116,9 +118,16 @@ void Client::poll() {
   auto send = [&](const Packet &p) { socket_.send(port_, p); };
   auto now = Clock::now();
   window_.service(now, send);
-  if (state_ == State::open)
+  if (state_ == State::open) {
+    if (policy_ == Policy::adaptive_v2 && queue_.size()) {
+      queue_.expire(now);
+      if (queue_.size()) {
+        if (auto p = window_.probe(now, frame(Op::probe, session_)))
+          send(*p);
+      }
+    }
     window_.dispatch(queue_, now, send, policy_);
-  else if (window_.empty()) {
+  } else if (window_.empty()) {
     if (window_.acked == control_acks_)
       state_ = State::failed;
     else
@@ -168,6 +177,11 @@ std::optional<Delivery> SessionReceiver::accept(const Packet &p,
   }
   if (source != peer_ || session != session_ || state_ == State::idle)
     return {};
+  if (state_ == State::open && op == Op::probe && data.size() == 8 &&
+      p.kind == Kind::reliable && (p.id & (1u << 31))) {
+    ack();
+    return {};
+  }
   if (op == Op::close && data.size() == 8 && p.kind == Kind::reliable &&
       p.id == session + session_frames + 1) {
     state_ = State::closed;

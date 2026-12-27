@@ -48,4 +48,12 @@ python3 benchmarks/run.py --binary "$build/pulse_bench" --policies wfq --out "$o
 for csv in runs.csv summary.csv; do
   diff -u "benchmarks/results/wfq_$csv" "$out/wfq/$csv"
 done
+python3 benchmarks/run.py --binary "$build/pulse_bench" --policies adaptive_v2 --out "$out/v2"
+for csv in runs.csv summary.csv feedback.csv; do
+  diff -u "benchmarks/results/adaptive_v2_$csv" "$out/v2/$csv"
+done
+python3 benchmarks/ablation.py --binary "$build/pulse_bench" --out "$out"
+for csv in ablation_runs.csv ablation_summary.csv; do
+  diff -u "benchmarks/results/$csv" "$out/$csv"
+done
 echo "All published trial and summary CSVs match."

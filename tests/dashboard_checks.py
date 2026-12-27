@@ -15,7 +15,7 @@ import plots
 
 class TrialTests(unittest.TestCase):
     def test_coverage(self):
-        for multi, expected in ((False, 150), (True, 80)):
+        for multi, expected in ((False, 180), (True, 80)):
             trials = load_trials(multi)
             self.assertEqual(len(trials), expected)
             self.assertEqual(trials.seed.nunique(), 5)
@@ -25,7 +25,8 @@ class TrialTests(unittest.TestCase):
             trials = load_trials(multi)
             reference = pd.read_csv(SOURCE / ("path_summary.csv" if multi else "summary.csv"))
             if not multi:
-                reference = pd.concat([reference, pd.read_csv(SOURCE / "wfq_summary.csv")])
+                reference = pd.concat([reference, pd.read_csv(SOURCE / "wfq_summary.csv"),
+                                       pd.read_csv(SOURCE / "adaptive_v2_summary.csv")])
             for scenario in (PATHS if multi else SCENARIOS):
                 avg = means(select(trials, scenario, None), multi)
                 control = reference.loc[reference.scenario == scenario].set_index("routing" if multi else "policy")
@@ -49,7 +50,8 @@ class TrialTests(unittest.TestCase):
         self.assertTrue(rows.cpu_ms.gt(0).all())
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
-            for name in ["runs.csv", "profile.csv", "wfq_runs.csv", "wfq_profile.csv"]:
+            for name in ["runs.csv", "profile.csv", "wfq_runs.csv", "wfq_profile.csv",
+                         "adaptive_v2_runs.csv", "adaptive_v2_profile.csv", "adaptive_v2_feedback.csv"]:
                 df = pd.read_csv(SOURCE / name)
                 if name == "profile.csv":
                     df = df.iloc[:-1]
@@ -82,6 +84,7 @@ class TrialTests(unittest.TestCase):
         app = AppTest.from_file(str(DASH / "app.py"), default_timeout=45).run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.get("plotly_chart")), 4)
+        self.assertIn("Trial data · Adaptive 2.0 · 5 rows", [item.label for item in app.expander])
         app.selectbox(key="policy_scenario").select("ideal").run()
         app.selectbox(key="policy_focus").select("wfq").run()
         self.assertIn("Trial data · WFQ · 5 rows", [item.label for item in app.expander])
@@ -102,6 +105,8 @@ class TrialTests(unittest.TestCase):
         chart = plots.delivery(avg, SCHEDULERS, False, "adaptive")
         self.assertEqual(list(chart.data[0].y), avg.udr.tolist())
         self.assertEqual(list(chart.data[1].y), avg.dsr.tolist())
+        self.assertEqual(len(plots.latency(avg, SCHEDULERS, "adaptive_v2").data), 6)
+        self.assertGreater(avg.loc["adaptive_v2", "probe_acks"], 0)
         self.assertEqual(plots.latency(avg, SCHEDULERS, "adaptive").data[3].y[1],
                          avg.loc["adaptive", "p95_ms"])
 

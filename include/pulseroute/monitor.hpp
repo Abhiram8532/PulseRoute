@@ -19,7 +19,8 @@ public:
       throw std::invalid_argument("initial RTO outside (0,5000] ms");
   }
 
-  void on_ack(Clock::duration elapsed, bool retransmitted) {
+  void on_ack(Clock::duration elapsed, bool retransmitted,
+              bool fast_recovery = false) {
     if (elapsed < Clock::duration::zero())
       throw std::invalid_argument("negative RTT");
     ++confirmed_;
@@ -27,10 +28,16 @@ public:
       return; // Karn: cannot identify which attempt produced the ACK.
     const auto sample =
         std::chrono::duration<double, std::milli>(elapsed).count();
+    // Two clean, consistently shorter round trips indicate a path change.
+    // Avoid keeping newly feasible traffic below stale long-RTT estimates.
+    const bool faster =
+        fast_recovery && samples_ >= 2 && std::max(sample, last_) < 0.6 * srtt_;
     if (samples_)
       jitter_ += (std::abs(sample - last_) - jitter_) / 16;
+    if (faster)
+      jitter_ = std::abs(sample - last_);
     last_ = sample;
-    if (!samples_) {
+    if (!samples_ || faster) {
       srtt_ = last_;
       variation_ = last_ / 2;
     } else {

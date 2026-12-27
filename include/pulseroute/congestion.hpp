@@ -17,9 +17,13 @@ private:
   size_t cwnd_ = 4 * mtu, flight_ = 0, peak_ = 0, credit_ = 0;
   uint64_t serial_ = 0, recovery_ = 0, reductions_ = 0, delivered_ = 0;
   double rate_ = 0;
+  bool extended_feedback_ = false;
   Time ready_ = Time::min();
 
 public:
+  explicit Congestion(bool extended_feedback = false)
+      : extended_feedback_(extended_feedback) {}
+  void observe_delivery(const Flight &f, Time now, bool clean);
   size_t cwnd() const { return cwnd_; }
   size_t inflight() const { return flight_; }
   size_t peak() const { return peak_; }

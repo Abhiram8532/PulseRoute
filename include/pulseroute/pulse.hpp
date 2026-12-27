@@ -39,7 +39,15 @@ public:
   std::optional<Packet> receive(std::chrono::milliseconds timeout) const;
 };
 
-enum class Policy { fifo, priority, edf, adaptive, wfq };
+enum class Policy { fifo, priority, edf, adaptive, wfq, adaptive_v2 };
+struct SchedulerOptions {
+  // Reserve one in N dispatches for the oldest feasible message after this
+  // wait.
+  std::chrono::milliseconds max_wait{100};
+  unsigned fairness_interval = 16; // Zero disables age-based service.
+  bool decay = true;
+  bool fixed_estimates = false; // Freeze ranking inputs for comparison studies.
+};
 struct Message {
   Packet packet;
   Time deadline;
@@ -47,7 +55,8 @@ struct Message {
   std::optional<uint32_t> replacement_key{};
   uint32_t stream = 0;
   Time queued_at{};
-  double utility = 0; // Zero uses the priority as the utility weight.
+  double utility = 0;          // Zero uses the priority as the utility weight.
+  uint32_t fragment_group = 0; // Contiguous fragments share a nonzero first ID.
 };
 struct Budget {
   uint32_t bps;
@@ -57,6 +66,7 @@ struct Budget {
   double rto_ms = 0;
   bool allow_reliable = true;
   bool allow_retry = true;
+  double jitter_ms = 0;
 };
 enum class Admission { accepted, replaced, full, invalid };
 struct Stats {
@@ -66,6 +76,9 @@ class Queue {
   std::vector<Message> pending_;
   size_t capacity_;
   Stats stats_;
+  SchedulerOptions options_;
+  unsigned since_fair_ = 0;
+  const Message *adaptive_v2(Time now, Budget budget) const;
   // Virtual service already received by each backlogged stream.
   double virtual_time_ = 0;
   std::map<uint32_t, double> service_;
@@ -73,7 +86,11 @@ class Queue {
 
 public:
   void expire(Time);
-  explicit Queue(size_t capacity = 256) : capacity_(capacity) {}
+  explicit Queue(size_t capacity = 256, SchedulerOptions options = {})
+      : capacity_(capacity), options_(options) {
+    if (options.max_wait < 0ms)
+      throw std::invalid_argument("negative fairness wait");
+  }
   Admission try_push(const Message &, Time);
   bool push(const Message &m, Time now) {
     auto result = try_push(m, now);
@@ -85,7 +102,7 @@ public:
   Time earliest_deadline() const;
   // Call expire(now) first. Mutating the queue invalidates the result.
   const Message *candidate(Policy, Time, const Budget &) const;
-  bool fits(const Budget &) const;
+  bool fits(const Budget &, Policy = Policy::adaptive) const;
   std::optional<Message> take(Policy, Time, const Budget &);
   std::optional<Message> take(Policy, Time, uint32_t bits_per_second);
   Stats stats() const { return stats_; }

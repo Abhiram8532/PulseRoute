@@ -30,7 +30,8 @@ CONDITIONS = {
     "alerts": "Brake alerts only   ·   A drops 15% of packets   ·   B drops 10%",
     "long_rtt": "A · 300 ms one way   /   B · 40 ms one way   ·   Both exceed the 20 ms brake deadline",
 }
-SCHEDULERS = {"fifo": "FIFO", "priority": "Priority", "edf": "EDF", "adaptive": "Adaptive", "wfq": "WFQ"}
+SCHEDULERS = {"fifo": "FIFO", "priority": "Priority", "edf": "EDF", "adaptive": "Adaptive", "wfq": "WFQ",
+              "adaptive_v2": "Adaptive 2.0"}
 ROUTES = {"a_only": "Path A", "b_only": "Path B", "adaptive": "Adaptive", "redundant": "Redundant"}
 STREAMS = {
     "brake_dsr": "Brake", "obstacle_dsr": "Obstacle", "gps_dsr": "GPS",
@@ -49,10 +50,13 @@ HOST = ["cpu_pct", "cpu_ms", "peak_rss_kib", "dispatch_ns"]
 
 def scheduler_data(root, file):
     original = pd.read_csv(root / file)
-    fair = pd.read_csv(root / ("wfq_" + file))
-    if list(fair.columns) != list(original.columns) or not fair["policy"].eq("wfq").all():
-        raise ValueError(f"Incompatible weighted fair queueing data in {file}.")
-    return pd.concat([original, fair], ignore_index=True)
+    parts = [original]
+    for policy in ("wfq", "adaptive_v2"):
+        extra = pd.read_csv(root / (policy + "_" + file))
+        if list(extra.columns) != list(original.columns) or not extra["policy"].eq(policy).all():
+            raise ValueError(f"Incompatible {policy} data in {file}.")
+        parts.append(extra)
+    return pd.concat(parts, ignore_index=True)
 
 
 def load_trials(multi, root=SOURCE):
@@ -70,6 +74,10 @@ def load_trials(multi, root=SOURCE):
         df = df.merge(profiles[keys + HOST], on=keys, how="left", validate="one_to_one")
         if df[HOST].isna().any().any():
             raise ValueError("A trial is missing host measurements.")
+        feedback = pd.read_csv(root / "adaptive_v2_feedback.csv")
+        df = df.merge(feedback, on=keys, how="left", validate="one_to_one")
+        if df.loc[df.policy == "adaptive_v2", "probes_sent"].isna().any():
+            raise ValueError("Missing Adaptive 2.0 feedback.")
     expected = pd.MultiIndex.from_product([scenarios, labels, [11, 23, 37, 53, 71]])
     actual = pd.MultiIndex.from_frame(df[["scenario", field, "seed"]])
     if df.empty or not actual.is_unique or len(actual.symmetric_difference(expected)):

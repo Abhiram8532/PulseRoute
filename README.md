@@ -7,6 +7,8 @@
 
 [Client API](docs/CLIENT.md) · [Wire protocol](docs/PROTOCOL.md) · [Architecture](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) · [Verification](docs/VERIFICATION.md)
 
+**[Adaptive Scheduler 2.0](benchmarks/SCHEDULER.md)** is available on `main` as an opt-in policy. It recovers timing feedback after message expiry and schedules fragmented messages by their remaining cost. The v1.1 release and the default client still use the original adaptive scheduler.
+
 ## Quick start
 
 On Ubuntu 24.04 or [Windows with WSL 2](docs/SETUP.md), run the following in Bash. The examples use local UDP sockets and need no external service.
@@ -52,7 +54,7 @@ Other CMake projects can link `PulseRoute::pulseroute` through `add_subdirectory
 
 | Component | Behavior |
 |---|---|
-| Scheduling | FIFO, strict priority, earliest deadline first, weighted fair queueing and adaptive utility per byte |
+| Scheduling | FIFO, strict priority, earliest deadline first, weighted fair queueing and two adaptive policies |
 | Reliability | Per-packet ACKs, bounded retries, duplicate suppression and optional arrival-time checks |
 | Flow control | Bounded queues, per-stream replacement, byte-based AIMD and packet pacing |
 | Telemetry | Smoothed RTT, RTT jitter, queue delay, timeout ratio and acknowledged delivery rate |
@@ -62,7 +64,7 @@ The session API targets trusted loopback applications. The multipath driver supp
 
 ## Benchmark results
 
-The benchmark suite covers **150 scheduling trials and 80 multipath trials**. Each scenario uses five paired seeds. Timely utility measures the share of offered message value that reaches the receiver by deadline.
+The benchmark suite covers **180 scheduling trials and 80 multipath trials**. Each scenario uses five paired seeds. Timely utility measures the share of offered message value that reaches the receiver by deadline.
 
 | Simulated scenario | Observation |
 |---|---|
@@ -70,11 +72,13 @@ The benchmark suite covers **150 scheduling trials and 80 multipath trials**. Ea
 | Temporary outage on path A | Adaptive routing met 86% of brake deadlines. Path B alone met 76.8% and path A alone met 56%. |
 | Lossy links with critical copies | On-time alerts rose from 212 to 243 of 250. Forward traffic increased by 84.8%. |
 
-Adaptive scheduling led on mean timely utility in four of six profiles. FIFO led on the poor link and priority on the satellite-like link. These are synthetic measurements. The [scheduling study](benchmarks/README.md) and [multipath study](benchmarks/MULTIPATH.md) describe the workloads, controls and limitations.
+Among the five v1.1 schedulers, the original adaptive policy led on mean timely utility in four of six profiles. FIFO led on the poor link and priority on the satellite-like link. These are synthetic measurements. The [scheduling study](benchmarks/README.md) and [multipath study](benchmarks/MULTIPATH.md) describe the workloads, controls and limitations.
+
+The [30-seed comparison](benchmarks/SCHEDULER.md) found usable RTT feedback in all 60 poor and satellite-like trials with Adaptive 2.0, up from zero. Timely utility rose from 39.61% to 49.96% under moderate congestion but fell from 50.81% to 44.16% on the dynamic link. The study includes six controlled variants to separate the effects of ranking, feedback and pacing.
 
 ## Benchmark explorer
 
-![PulseRoute comparing five scheduling policies on a dynamic link](dashboard/preview.png)
+![PulseRoute showing the v1.1 scheduling policies on a dynamic link](dashboard/preview.png)
 
 The dashboard reads the [recorded trials](benchmarks/results) directly. Filter by scenario, policy and seed, compare latency and deadlines, or export the selected trials as CSV. The optional live check requires a built `pulse_bench` executable.
 

@@ -90,12 +90,25 @@ struct Metrics {
   }
 };
 void run(Policy policy, unsigned seed, unsigned duration_ms,
-         std::vector<Profile> profiles, int tx, int rx) {
+         std::vector<Profile> profiles, int tx, int rx,
+         std::string_view variant) {
   const Time stop = Time{} + std::chrono::milliseconds(duration_ms);
   const Time end = stop + 1s;
   auto trace = generate(seed, stop);
-  Window w(3, 200ms);
-  Queue q(128);
+  const bool v2 = policy == Policy::adaptive_v2;
+  const bool extended = v2 && variant != "deadline-only";
+  Window w(3, 200ms, RetryPolicy::until_deadline,
+           extended ? Feedback::extended : Feedback::deadline);
+  if (variant == "v1-ranking")
+    policy = Policy::adaptive;
+  SchedulerOptions options;
+  if (variant == "no-fairness")
+    options.fairness_interval = 0;
+  if (variant == "no-decay")
+    options.decay = false;
+  if (variant == "fixed-ranking")
+    options.fixed_estimates = true;
+  Queue q(128, options);
   Metrics stats;
   size_t next = 0;
   bool sim = !profiles.empty();
@@ -105,6 +118,10 @@ void run(Policy policy, unsigned seed, unsigned duration_ms,
     // Arrival at a deadline counts. ACKs at the timeout win the tie.
     while (auto frame = link.receive(false)) {
       auto &p = frame->packet;
+      if (v2 && (p.id & (1u << 31))) {
+        link.send({p.id, "", Kind::ack}, frame->attempt);
+        continue;
+      }
       auto &r = trace.at(p.id - 1);
       if (!r.arrived)
         r.arrived = now;
@@ -132,6 +149,12 @@ void run(Policy policy, unsigned seed, unsigned duration_ms,
       link.send(p, r.attempts++);
     };
     w.service(now, transmit);
+    if (extended && variant != "no-probes" && q.size()) {
+      if (auto probe = w.probe(now, "PR-probe")) {
+        stats.bytes += probe->data.size() + 12;
+        link.send(*probe, 0);
+      }
+    }
     auto before = Clock::now();
     w.dispatch(
         q, now,
@@ -143,7 +166,7 @@ void run(Policy policy, unsigned seed, unsigned duration_ms,
           transmit(p);
         },
         policy);
-    auto wake = std::min(end, w.wake(q, now));
+    auto wake = std::min(end, w.wake(q, now, policy));
     if (next < trace.size())
       wake = std::min(wake, trace[next].created);
     link.advance(wake);
@@ -152,6 +175,15 @@ void run(Policy policy, unsigned seed, unsigned duration_ms,
   q.expire(end);
   metric("sim_drops", sim ? std::to_string(link.drops) : "");
   stats.report(trace, end, q, w);
+  if (v2) {
+    metric("probes_sent", w.probes_sent);
+    metric("probe_acks", w.probe_acks);
+    metric("probes_lost", w.probes_lost);
+    metric("late_samples", w.late_samples);
+    metric("srtt_ms", w.monitor().srtt_ms());
+    metric("delivery_bps", w.control().delivery_bps());
+    metric("pacing_bps", w.budget().bps);
+  }
 }
 } // namespace
 int main(int argc, char **argv) try {
@@ -159,9 +191,18 @@ int main(int argc, char **argv) try {
   auto start = Clock::now();
   if (argc < 6)
     throw std::invalid_argument("use benchmarks/run.py");
-  auto policy = static_cast<Policy>(number(argv[1], 0, 4));
+  auto policy = static_cast<Policy>(number(argv[1], 0, 5));
   unsigned seed = number(argv[2], 0, 2147483647);
   unsigned duration = number(argv[3], 100, 60000);
+  std::string_view variant;
+  if (policy == Policy::adaptive_v2 &&
+      std::string_view(argv[argc - 1]).starts_with("--")) {
+    variant = std::string_view(argv[--argc]).substr(2);
+    if (variant != "no-probes" && variant != "fixed-ranking" &&
+        variant != "no-decay" && variant != "no-fairness" &&
+        variant != "deadline-only" && variant != "v1-ranking")
+      throw std::invalid_argument("unknown ablation");
+  }
   int tx = -1, rx = -1;
   std::vector<Profile> profiles;
   if (std::string_view(argv[4]) == "udp" && argc == 7) {
@@ -180,7 +221,7 @@ int main(int argc, char **argv) try {
     }
   }
   std::cout << std::fixed << std::setprecision(6);
-  run(policy, seed, duration, std::move(profiles), tx, rx);
+  run(policy, seed, duration, std::move(profiles), tx, rx, variant);
   double cpu_ms = 1000.0 * (std::clock() - cpu) / CLOCKS_PER_SEC;
   metric("cpu_ms", cpu_ms);
   metric("cpu_pct", 100 * cpu_ms / ms(Clock::now() - start));

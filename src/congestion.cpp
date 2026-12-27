@@ -3,8 +3,10 @@ namespace pulse {
 uint32_t Congestion::pacing_bps(const NetworkMonitor &net) const {
   const double rtt_ms = net.samples() ? std::max(1.0, net.srtt_ms()) : 100.0;
   const double window_rate = cwnd_ * 8000.0 / rtt_ms;
-  // Permit probing even when tiny, application-limited samples dominate.
-  const double probe = std::max(1.25 * rate_, mtu * 8000.0 / rtt_ms);
+  // Sparse ACKs describe only reliable traffic. Keep the startup window
+  // as the exploration floor for mixed traffic, still capped by AIMD.
+  const double floor = (extended_feedback_ ? 4 : 1) * mtu * 8000.0 / rtt_ms;
+  const double probe = std::max(1.25 * rate_, floor);
   return static_cast<uint32_t>(
       std::clamp(rate_ ? std::min(window_rate, probe) : window_rate, 1.0, 1e9));
 }
@@ -23,8 +25,7 @@ void Congestion::release(const Flight &f) {
     throw std::logic_error("flight accounting underflow");
   flight_ -= f.bytes;
 }
-void Congestion::confirm(const Flight &f, Time now, bool clean) {
-  release(f);
+void Congestion::observe_delivery(const Flight &f, Time now, bool clean) {
   delivered_ += f.bytes;
   if (clean && now > f.sent) {
     // Sample all bytes acknowledged during this packet's flight.
@@ -32,6 +33,10 @@ void Congestion::confirm(const Flight &f, Time now, bool clean) {
                     std::chrono::duration<double>(now - f.sent).count();
     rate_ = rate_ ? 0.875 * rate_ + 0.125 * sample : sample;
   }
+}
+void Congestion::confirm(const Flight &f, Time now, bool clean) {
+  release(f);
+  observe_delivery(f, now, clean);
   if (f.serial <= recovery_)
     return;
   credit_ += f.bytes;

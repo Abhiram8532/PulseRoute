@@ -70,6 +70,8 @@ The fair scheduler uses O(q log s) work per selection for q queued packets acros
 
 ## Adaptive scheduling
 
+The formulas below cover the original default scheduler. [Adaptive Scheduler 2.0](../benchmarks/SCHEDULER.md) adds an opt-in extended feedback window, fragment-aware ranking and configurable fairness. Its single-path probes have their own ID space and deadlines.
+
 The [queue](../src/queue.cpp) first rejects candidates that exceed the available wire bytes or require a full reliable window. FIFO, priority and earliest deadline first pick the oldest, highest priority and earliest expiring eligible message respectively. The adaptive policy uses the following estimates.
 
 | Symbol | Meaning |

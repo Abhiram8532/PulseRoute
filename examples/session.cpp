@@ -5,7 +5,7 @@
 int main() {
   using namespace std::chrono_literals;
   pulse::SessionReceiver receiver;
-  pulse::Client client;
+  pulse::Client client(pulse::Policy::adaptive_v2);
   client.connect(receiver.port());
   const auto stop = pulse::Clock::now() + 5s;
   const std::string payload(4096, 'x');

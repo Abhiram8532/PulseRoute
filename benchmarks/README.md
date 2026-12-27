@@ -1,6 +1,8 @@
 # Scheduler benchmarks
 
-## Results
+[Adaptive Scheduler 2.0](SCHEDULER.md) extends the original five-policy matrix. It has separate [five-seed trials](results/adaptive_v2_runs.csv) and a [30-seed component comparison](results/ablation_summary.csv). Its feedback and pacing rules differ from those in the table below.
+
+## Original results
 
 Mean percentage of offered utility delivered on time across five paired seeds. Larger values are better. These are discrete-event simulation results with shared pacing, retry and congestion logic and a synthetic workload.
 
@@ -15,7 +17,7 @@ Mean percentage of offered utility delivered on time across five paired seeds. L
 
 The strongest adaptive result came on the ideal link. Its lead over priority was about four percentage points there. The gap was under one point on moderate and severe-loss links. Five runs per profile do not establish statistical significance. In the severe-loss case, priority actually delivered slightly more useful payload per second.
 
-**A feedback blind spot.** Adaptive recorded zero usable RTT samples across the five poor runs and the five satellite-like runs. Its brake and obstacle ACKs cannot make a round trip before their deadlines. The sender discards expired tracking state, so late ACKs cannot update its RTT estimate. Initial pacing is conservative, and best-effort streams provide no ACKs. Even a high nominal bandwidth can be underused. For future experiments, test independent path probes or retained timing metadata against this baseline.
+**A feedback blind spot.** Adaptive recorded zero usable RTT samples across the five poor runs and the five satellite-like runs. Its brake and obstacle ACKs cannot make a round trip before their deadlines. The sender discards expired tracking state, so late ACKs cannot update its RTT estimate. Initial pacing is conservative, and best-effort streams provide no ACKs. Even a high nominal bandwidth can be underused. The [2.0 study](SCHEDULER.md) tests independent probes and retained timing metadata against this baseline.
 
 [Trial data](results/runs.csv) · [Summary](results/summary.csv) · [Host measurements](results/profile.csv)
 
@@ -37,7 +39,7 @@ diff benchmarks/results/wfq_runs.csv build/wfq/runs.csv
 diff benchmarks/results/wfq_summary.csv build/wfq/summary.csv
 ```
 
-The default matrix runs six profiles × four policies × five seeds (11, 23, 37, 53, 71). Use `--policies fifo priority edf adaptive wfq` to run all five together. Host timings and memory in profile.csv vary. Use a separate output directory for each campaign. The runner replaces the three CSV files there.
+The default matrix runs six profiles × four policies × five seeds (11, 23, 37, 53, 71). Use `--policies fifo priority edf adaptive wfq` to run the original five together. Append `adaptive_v2` to include the sixth policy and write its separate `feedback.csv`. Host timings and memory in profile.csv vary. Use a separate output directory for each campaign. The runner replaces the three CSV files there.
 
 After `bash run.sh`, the following shorter examples use the default build directory.
 

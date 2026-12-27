@@ -7,7 +7,7 @@ if [[ $(uname -sm) != "Linux x86_64" ]]; then
   echo "Packaging requires Linux x86_64" >&2
   exit 1
 fi
-tar -czf "build/$archive" docs/CLI.md benchmarks/{run,paths,lab}.py \
+tar -czf "build/$archive" docs/CLI.md benchmarks/{run,paths,lab,ablation}.py \
   build/release/{sender,receiver,demo,session_example,pulse_bench,pulse_paths}
 (
   cd build

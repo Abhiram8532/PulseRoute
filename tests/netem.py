@@ -18,14 +18,16 @@ def trial(folder, *, multipath=False, blackout=False):
         args += ["--scenarios", "asymmetric"]
     else:
         loss = "1000000" if blackout else "0"
-        args += ["--custom", "10000", "5000", "0", loss, "--policies", "adaptive"]
+        args += ["--custom", "10000", "5000", "0", loss, "--policies", "adaptive", "adaptive_v2"]
     subprocess.run(args, check=True, timeout=60)
     with (folder / ("path_runs.csv" if multipath else "runs.csv")).open() as stream:
         rows = list(csv.DictReader(stream))
-    if len(rows) != (4 if multipath else 1):
+    if len(rows) != (4 if multipath else 2):
         raise AssertionError("unexpected number of NetEm trials")
     for row in rows:
         if row["mode"] != "netem" or (int(row["delivered"]) == 0) != blackout:
+            raise AssertionError(row)
+        if row.get("policy") == "adaptive_v2" and (int(row["rtt_samples"]) == 0) != blackout:
             raise AssertionError(row)
         if multipath and row["routing"] == "adaptive":
             if min(int(row[key]) for key in ("a_samples", "b_samples")) < 1:

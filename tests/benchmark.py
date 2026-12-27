@@ -25,7 +25,8 @@ def run(*opts):
         for name in ('profile.csv', 'summary.csv'):
             with open(Path(tmp) / name) as f:
                 check(len(list(csv.DictReader(f))) == len(rows), name)
-    check({r['policy'] for r in rows} == {'fifo', 'priority', 'edf', 'adaptive'}, rows)
+    expected = {'adaptive_v2'} if case == 'extended' else {'fifo', 'priority', 'edf', 'adaptive'}
+    check({r['policy'] for r in rows} == expected, rows)
     for r in rows:
         n = lambda k: int(r[k])
         check(n('generated') == 94 and n('offered_utility') == 924, r)
@@ -47,7 +48,17 @@ def run(*opts):
     return rows
 
 
-if case == 'replay':
+if case == 'extended':
+    opts = ('--policies', 'adaptive_v2', '--scenarios', 'poor', 'satellite')
+    rows = run(*opts)
+    check(rows == run(*opts), 'non-reproducible extended feedback')
+    for r in rows:
+        check(int(r['rtt_samples']) > 0, r)
+    for r in run(*opts, '--ablation', 'deadline-only'):
+        check(int(r['rtt_samples']) == 0, r)
+    for r in run('--policies', 'adaptive_v2', '--custom', '1000', '500', '0', '1000000'):
+        check(int(r['rtt_samples']) == int(r['delivered']) == 0, r)
+elif case == 'replay':
     rows = run()
     check(len(rows) == 24 and rows == run(), 'non-reproducible trial')
     for row in rows:

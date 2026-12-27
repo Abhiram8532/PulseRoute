@@ -55,7 +55,7 @@ The [C++ client](CLIENT.md) uses an optional payload format above the base frame
 |---:|---:|---|
 | 0 | 2 | ASCII `PS` |
 | 2 | 1 | Envelope version 1 |
-| 3 | 1 | OPEN 1, DATA 2 or CLOSE 3 |
+| 3 | 1 | OPEN 1, DATA 2, CLOSE 3 or PROBE 4 |
 | 4 | 4 | Session identifier S |
 | 8 | 4 | Stream ID, DATA only |
 | 12 | 4 | First packet ID of the message, DATA only |
@@ -64,5 +64,7 @@ The [C++ client](CLIENT.md) uses an optional payload format above the base frame
 | 20 | variable | DATA bytes, up to 1,168 per fragment |
 
 OPEN and CLOSE are reliable eight-byte payloads with packet IDs S and S + 4,097. The client chooses S with its high bit and low 13 bits clear. A receiver binds to one source port and session. Repeated OPEN during the active session and repeated CLOSE after shutdown receive another ACK. ACKs retain the base frame's zero-length payload.
+
+PROBE is an optional reliable eight-byte envelope on an open session. Its packet ID has the high bit set and a separate ascending sequence in the low 31 bits. A matching receiver acknowledges the probe without creating an assembly or delivering data. Older receivers ignore it. A probe is never retransmitted and consumes no application packet ID.
 
 DATA occupies disjoint contiguous ranges between S + 1 and S + 4,096. The outer packet ID must equal the first ID plus the fragment index. All nonfinal fragments are full. The receiver checks range, index, stream, count and reliability consistency before accepting fragments in any order. Reliable duplicates are acknowledged again. A complete range is emitted once. A missing fragment prevents partial delivery. CLOSE discards incomplete messages. Session identifiers provide correlation only and offer no authentication.

@@ -67,9 +67,77 @@ static bool eligible(const Message &m, const Budget &budget) {
   return m.packet.data.size() + 12 <= budget.bytes &&
          (budget.allow_reliable || m.packet.kind != Kind::reliable);
 }
-bool Queue::fits(const Budget &budget) const {
-  return std::any_of(pending_.begin(), pending_.end(),
-                     [&](auto &m) { return eligible(m, budget); });
+bool Queue::fits(const Budget &budget, Policy policy) const {
+  uint32_t previous = 0;
+  for (const auto &m : pending_) {
+    if (policy == Policy::adaptive_v2 && m.fragment_group &&
+        previous == m.fragment_group)
+      continue;
+    previous = m.fragment_group;
+    if (eligible(m, budget))
+      return true;
+  }
+  return false;
+}
+
+const Message *Queue::adaptive_v2(Time now, Budget b) const {
+  if (options_.fixed_estimates) {
+    b.bps = 384000;
+    b.delay_ms = b.timeout_ratio = b.jitter_ms = 0;
+    b.rto_ms = 200;
+  }
+  auto ms = [](Clock::duration d) {
+    return std::chrono::duration<double, std::milli>(d).count();
+  };
+  const Message *best = nullptr, *oldest = nullptr, *fallback = nullptr;
+  double top = -1, least_late = 0;
+  const bool fair = options_.fairness_interval &&
+                    since_fair_ >= options_.fairness_interval - 1;
+  for (size_t i = 0; i < pending_.size();) {
+    const auto &m = pending_[i++];
+    // A short final fragment cannot earn a whole message's utility on its own.
+    size_t bytes = 12 + m.packet.data.size(), count = 1;
+    while (m.fragment_group && i < pending_.size() &&
+           pending_[i].fragment_group == m.fragment_group) {
+      bytes += 12 + pending_[i++].packet.data.size();
+      ++count;
+    }
+    if (!eligible(m, b))
+      continue;
+    const double left = ms(m.deadline - now);
+    const double eta = b.delay_ms + 8000.0 * bytes / std::max(1u, b.bps);
+    const double slack = left - eta;
+    if (slack < 0) {
+      if (!fallback || -slack < least_late) {
+        fallback = &m;
+        least_late = -slack;
+      }
+      continue;
+    }
+    if (fair && now - m.queued_at >= options_.max_wait &&
+        (!oldest || m.queued_at < oldest->queued_at))
+      oldest = &m;
+    double loss = b.timeout_ratio;
+    if (b.allow_retry && m.packet.kind == Kind::reliable && slack >= b.rto_ms)
+      loss *= loss;
+    const double margin = slack + 1;
+    const double confidence = margin / (margin + b.jitter_ms / 2);
+    const double freshness =
+        options_.decay
+            ? 0.5 + 0.5 * left / std::max(left, ms(m.deadline - m.queued_at))
+            : 1;
+    const double value = m.utility > 0 ? m.utility : m.priority;
+    const double success = count == 1 ? 1 - loss : std::pow(1 - loss, count);
+    const double score =
+        value * (freshness * confidence * success * (1 + eta / left) / bytes);
+    if (score > top) {
+      top = score;
+      best = &m;
+    }
+  }
+  if (oldest)
+    return oldest;
+  return best ? best : fallback;
 }
 const Message *Queue::candidate(Policy policy, Time now,
                                 const Budget &budget) const {
@@ -77,6 +145,8 @@ const Message *Queue::candidate(Policy policy, Time now,
     throw std::invalid_argument("zero rate");
   if (pending_.empty())
     return {};
+  if (policy == Policy::adaptive_v2)
+    return adaptive_v2(now, budget);
   if (policy == Policy::wfq) {
     // Self-clocked fair queueing. Charge wire bytes, including the header.
     std::set<uint32_t> considered;
@@ -120,6 +190,7 @@ const Message *Queue::candidate(Policy policy, Time now,
     }
     bool better = false;
     switch (policy) {
+    case Policy::adaptive_v2:
     case Policy::wfq: // Handled above.
     case Policy::fifo:
       break;
@@ -154,6 +225,8 @@ std::optional<Message> Queue::take(Policy policy, Time now,
     finish += (best->packet.data.size() + 12.0) / best->priority;
     virtual_time_ = std::max(virtual_time_, finish);
   }
+  if (policy == Policy::adaptive_v2 && options_.fairness_interval)
+    since_fair_ = (since_fair_ + 1) % options_.fairness_interval;
   auto m = std::move(*best);
   pending_.erase(best);
   retire_idle_streams();

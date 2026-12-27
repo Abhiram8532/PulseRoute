@@ -124,9 +124,10 @@ with st.container(key="filters"):
     scenario = a.selectbox("Network scenario", list(scenarios), format_func=scenarios.get,
                            key=field+"_scenario")
     focus = b.selectbox("Routing strategy" if multi else "Scheduler", list(names),
-                        index=list(names).index("adaptive"), format_func=names.get, key=field+"_focus")
+                        index=list(names).index("adaptive" if multi else "adaptive_v2"), format_func=names.get, key=field+"_focus")
     options = [name for name in names if name != focus]
-    baseline = c.selectbox("Compare with", options, format_func=names.get, key=field+"_base_"+focus)
+    baseline = c.selectbox("Compare with", options, format_func=names.get, key=field+"_base_"+focus,
+                           index=options.index("adaptive") if focus == "adaptive_v2" else 0)
     seed = d.selectbox("Trial seed", [None, *sorted(data.seed.unique().tolist())],
                        format_func=lambda v: "All seeds" if v is None else str(v), key=field+"_seed")
 
@@ -191,6 +192,12 @@ with right.container(border=True):
 if not multi:
     with st.expander("Live UDP check · local loopback"):
         loopback()
+    with st.expander("Adaptive 2.0 feedback"):
+        keys = ["seed", "rtt_samples", "late_samples", "probes_sent", "probe_acks",
+                "probes_lost", "srtt_ms", "delivery_bps", "pacing_bps"]
+        st.dataframe(rows.loc[rows.policy == "adaptive_v2", keys], hide_index=True, width="stretch")
+        st.caption("Late samples update timing only. Probe loss counts timeouts before the trial ends. "
+                   "Delivery and pacing rates are final estimates in bits per second.")
     with st.expander("Loss, queue and host measurements"):
         table(values[["sim_drops", "retries", "ack_expired", "queue_expired", "replaced", "queue_mean",
                       "jain_dsr"]].rename(index=names, columns={
@@ -199,7 +206,7 @@ if not multi:
             "jain_dsr":"Jain fairness"}).round(3), "Scheduler")
         table(values[HOST].rename(index=names, columns=dict(zip(HOST, [
               "CPU (%)", "CPU (ms)", "Peak RSS (KiB)", "Dispatch (ns)"]))).round(2), "Scheduler")
-        st.caption("WFQ was profiled separately. CPU and memory measurements depend on host load.")
+        st.caption("WFQ and Adaptive 2.0 were profiled separately. CPU and memory measurements depend on host load.")
 
 with st.expander(f"Trial data · {names[focus]} · {len(filtered)} row{'s' if len(filtered) != 1 else ''}"):
     st.dataframe(filtered, hide_index=True, width="stretch")
@@ -221,4 +228,4 @@ with st.expander("How to read the results"):
     """)
     doc = "MULTIPATH.md" if multi else "README.md"
     st.markdown(f"[Experiment design and limitations](https://github.com/abhirampodeti-star/PulseRoute/blob/main/benchmarks/{doc})")
-st.caption("PulseRoute　 /　 v1.1　 ·　 Recorded benchmark results")
+st.caption("PulseRoute　 /　 Scheduler 2.0　 ·　 Recorded benchmark results")

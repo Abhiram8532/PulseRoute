@@ -2,6 +2,7 @@
 #include "congestion.hpp"
 #include <map>
 namespace pulse {
+enum class Feedback { deadline, extended };
 enum class RetryPolicy { until_deadline, estimated_arrival };
 
 // One window per destination. IDs must be unique for the session.
@@ -21,6 +22,13 @@ class Window {
   RetryPolicy policy_;
   NetworkMonitor monitor_;
   Congestion control_;
+  bool extended_;
+  std::map<uint32_t, Congestion::Flight> history_;
+  Time probe_due_ = Time::min();
+  uint32_t sequence_ = 0;
+  uint64_t at_probe_ = 0;
+  void late_sample(const Congestion::Flight &flight, Time now);
+  void expire_packet(uint32_t id, const Pending &p, Time now);
 
   void update(Time now);
   Pending *retry();
@@ -28,11 +36,18 @@ class Window {
 public:
   unsigned acked = 0, retried = 0, expired = 0, exhausted = 0;
   unsigned suppressed = 0;
+  unsigned probes_sent = 0, probe_acks = 0, probes_lost = 0, late_samples = 0;
   double mean_queue_ms = 0;
   uint64_t dispatched = 0;
   Window(unsigned limit, std::chrono::milliseconds rto,
-         RetryPolicy policy = RetryPolicy::until_deadline)
-      : limit_(limit), policy_(policy), monitor_(rto) {}
+         RetryPolicy policy = RetryPolicy::until_deadline,
+         Feedback feedback = Feedback::deadline)
+      : limit_(limit), policy_(policy), monitor_(rto),
+        control_(feedback == Feedback::extended),
+        extended_(feedback == Feedback::extended) {}
+  // Call only with traffic waiting. The returned packet is charged and ready
+  // for immediate transmission. Reserve IDs with bit 31 set for these probes.
+  std::optional<Packet> probe(Time now, std::string_view payload);
   const NetworkMonitor &monitor() const { return monitor_; }
   const Congestion &control() const { return control_; }
   Budget budget() const;
@@ -92,6 +107,7 @@ public:
     track(*m, now);
     return true;
   }
-  Time wake(const Queue &q, Time application_ready);
+  Time wake(const Queue &q, Time application_ready,
+            Policy policy = Policy::adaptive);
 };
 } // namespace pulse
