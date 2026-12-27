@@ -18,4 +18,4 @@ The base v1 datagram format is unchanged. Applications using the session envelop
 
 The source archive includes the C++ library, command-line tools, dashboard, documentation, tests and recorded data. The Linux x86-64 archive contains the executables and benchmark drivers for Ubuntu 24.04 and compatible systems. Verify both downloads with `sha256sum -c SHA256SUMS`. The original v1.0 report in the source tree describes the four-policy study.
 
-[Client API](https://github.com/abhirampodeti-star/PulseRoute/blob/v1.1/docs/CLIENT.md) · [Benchmarks](https://github.com/abhirampodeti-star/PulseRoute/blob/v1.1/benchmarks/README.md) · [Verification](https://github.com/abhirampodeti-star/PulseRoute/blob/v1.1/docs/VERIFICATION.md)
+[Client API](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/docs/CLIENT.md) · [Benchmarks](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/benchmarks/README.md) · [Verification](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/docs/VERIFICATION.md)

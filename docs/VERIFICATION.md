@@ -38,7 +38,7 @@ A separate CMake project compiles and runs against the installed package. The da
 
 ## Get a verified build
 
-Successful pushes to main upload a commit-specific Linux archive and SHA-256 checksum to the [Actions run](https://github.com/abhirampodeti-star/PulseRoute/actions/workflows/ci.yml) for 14 days. Pull requests and manual runs exercise packaging without uploading. Follow the [CLI guide](CLI.md) after downloading. The [v1.0 release](https://github.com/abhirampodeti-star/PulseRoute/releases/tag/v1.0) preserves the original release files separately from short-lived CI artifacts.
+Successful pushes to main upload a commit-specific Linux archive and SHA-256 checksum to the [Actions run](https://github.com/Abhiram8532/PulseRoute/actions/workflows/ci.yml) for 14 days. Pull requests and manual runs exercise packaging without uploading. Follow the [CLI guide](CLI.md) after downloading. The [v1.0 release](https://github.com/Abhiram8532/PulseRoute/releases/tag/v1.0) preserves the original release files separately from short-lived CI artifacts.
 
 ## Publish a verified tag
 

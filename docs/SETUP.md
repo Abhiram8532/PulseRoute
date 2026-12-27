@@ -13,7 +13,7 @@ Run all remaining commands in Ubuntu. Keep the checkout under the Linux home dir
 ```bash
 sudo apt update
 sudo apt install -y build-essential git cmake ninja-build python3 python3-venv
-git clone https://github.com/abhirampodeti-star/PulseRoute.git ~/PulseRoute
+git clone https://github.com/Abhiram8532/PulseRoute.git ~/PulseRoute
 cd ~/PulseRoute
 python3 scripts/demo.py
 ```

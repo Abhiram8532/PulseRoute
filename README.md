@@ -1,7 +1,7 @@
 # PulseRoute
 
-[![Linux CI](https://github.com/abhirampodeti-star/PulseRoute/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abhirampodeti-star/PulseRoute/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/abhirampodeti-star/PulseRoute?label=release)](https://github.com/abhirampodeti-star/PulseRoute/releases/latest)
+[![Linux CI](https://github.com/Abhiram8532/PulseRoute/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abhiram8532/PulseRoute/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Abhiram8532/PulseRoute?label=release)](https://github.com/Abhiram8532/PulseRoute/releases/latest)
 
 **Deadline-aware UDP transport for C++20 on Linux.** PulseRoute schedules messages by their remaining lifetime, size and expected value. It can replace a queued position update, retry an unacknowledged alert while it can still arrive on time, or move traffic to a second path after a failure.
 
@@ -16,7 +16,7 @@ On Ubuntu 24.04 or [Windows with WSL 2](docs/SETUP.md), run the following in Bas
 ```bash
 sudo apt update
 sudo apt install -y git build-essential cmake ninja-build python3
-git clone https://github.com/abhirampodeti-star/PulseRoute.git
+git clone https://github.com/Abhiram8532/PulseRoute.git
 cd PulseRoute
 python3 scripts/demo.py
 ```
@@ -102,4 +102,4 @@ bash scripts/verify.sh sanitizers
 
 The release checks build an external CMake consumer, test transport and dashboard behavior, and compare deterministic replay outputs byte for byte. The sanitizer build repeats the transport suite with AddressSanitizer and UndefinedBehaviorSanitizer.
 
-[Build and test guide](docs/VERIFICATION.md) · [CLI reference](docs/TRANSPORT.md) · [Original v1.0 study, PDF](docs/PulseRoute-v1.0-Report.pdf) · [Releases](https://github.com/abhirampodeti-star/PulseRoute/releases)
+[Build and test guide](docs/VERIFICATION.md) · [CLI reference](docs/TRANSPORT.md) · [Original v1.0 study, PDF](docs/PulseRoute-v1.0-Report.pdf) · [Releases](https://github.com/Abhiram8532/PulseRoute/releases)

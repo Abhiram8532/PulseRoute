@@ -23,4 +23,4 @@ python3 benchmarks/run.py --binary build/release/pulse_bench --policies adaptive
 python3 benchmarks/ablation.py
 ```
 
-The [source repository](https://github.com/abhirampodeti-star/PulseRoute) also includes the Streamlit dashboard, tests and experiment notes. Use the revision in the artifact name to find the exact source.
+The [source repository](https://github.com/Abhiram8532/PulseRoute) also includes the Streamlit dashboard, tests and experiment notes. Use the revision in the artifact name to find the exact source.
