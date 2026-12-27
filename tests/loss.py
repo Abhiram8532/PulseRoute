@@ -22,6 +22,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as relay, \
     relay.bind(('127.0.0.1', 0))
     relay.settimeout(.03)
     seen = Counter()
+    brake_ack = None
     rx = sp.Popen([build / 'receiver', '0', '2' if mode == 'loss_gps' else '3',
                    '4000', '1000'], stdout=sp.PIPE, text=True)
     tx = None
@@ -39,6 +40,15 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as relay, \
                 sender = source
             key = data[5], int.from_bytes(data[6:10], 'big')
             seen[key] += 1
+            # Start diagnostics with the 200 ms initial timeout. A fast brake
+            # ACK would otherwise shrink its timeout to the 50 ms floor, making
+            # the exact retry count sensitive to scheduling of the Python relay.
+            if mode == 'loss_ack' and key == (1, 4) and not seen[2, 1]:
+                brake_ack = data
+                continue
+            if key == (2, 1) and brake_ack is not None:
+                relay.sendto(brake_ack, sender)
+                brake_ack = None
             if key == target and (mode == 'retry_limit' or seen[key] == 1):
                 if mode == 'retry_limit':
                     # Correct ID from a different port must not clear the window.
