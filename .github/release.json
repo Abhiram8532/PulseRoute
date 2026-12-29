@@ -1,6 +1,6 @@
 {
-  "tag": "v1.1",
-  "commit": "0e057521a121357a36cda7f21b02c2451c30e590",
-  "ci_run": 51892072525,
-  "linux_sha256": "03cc85dba63a7e0573abba1af98efb3d6e0e1f855da7ca539c1fd392ed9fee6e"
+  "tag": "v2.0",
+  "commit": "cd2474856ab763e05ae5eab9cbeca4a1d5a49958",
+  "ci_run": 52453293955,
+  "linux_sha256": "ff3935ad185303f0faba596a181d969d80ef79e435c92a9e22d0395fc9d6de81"
 }
