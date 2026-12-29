@@ -98,8 +98,12 @@ with st.container(horizontal=True, vertical_alignment="center", key="nav"):
         <path d="M5 17h6l5-13 7 24 5-15 3 4h5"/><circle cx="4" cy="17" r="2.3" fill="#101b29"/>
         <circle cx="37" cy="17" r="2.3" fill="#101b29"/></svg>''')
         st.html(f'''<div class="brand">{logo}PulseRoute <span class="context">Benchmark explorer</span></div>''')
-    view = st.segmented_control("View", ["Scheduling", "Multipath"], default="Scheduling", required=True,
+    view = st.segmented_control("View", ["Scheduling", "Multipath", "Load tests"], default="Scheduling", required=True,
                                 label_visibility="collapsed", key="view")
+if view == "Load tests":
+    import load_view
+    load_view.render(chart, heading)
+    st.stop()
 multi = view == "Multipath"
 names = ROUTES if multi else SCHEDULERS
 scenarios = PATHS if multi else SCENARIOS

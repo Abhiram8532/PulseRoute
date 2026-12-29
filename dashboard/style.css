@@ -52,3 +52,8 @@
   [data-testid="stButtonGroup"] button {padding-inline:12px}
   [data-baseweb="select"] {font-size:14px}
 }
+.load-stats .tile strong {font-size:clamp(17px,1.8vw,27px);overflow-wrap:anywhere}
+@media(max-width:520px){
+  .st-key-nav [data-testid="stButtonGroup"] button {padding-inline:8px}
+  .st-key-nav [data-testid="stButtonGroup"] p {font-size:13px}
+}

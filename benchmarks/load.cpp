@@ -1,6 +1,7 @@
 // Open-loop load client for the public pulse_node echo server.
 #include "../apps/args.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -98,6 +99,8 @@ void run(Address server, Workload w) {
   const auto start = Clock::now();
   const auto end = start + w.duration;
   const auto cutoff = end + w.drain;
+  const bool telemetry = std::getenv("PULSE_TELEMETRY") != nullptr;
+  auto next_sample = start + 250ms;
   while (Clock::now() < cutoff) {
     // Offer one complete tick before polling to generate a true burst.
     // The absolute schedule is independent of both ACKs and application echoes.
@@ -139,6 +142,19 @@ void run(Address server, Workload w) {
       ++replies[i % w.peers];
       timely += received <= w.due(start, i) + w.deadline;
       latencies.push_back(ms(received - s.sent));
+    }
+    if (telemetry && received >= next_sample) {
+      double srtt = 0;
+      uint64_t retries = 0;
+      for (auto peer : peers) {
+        const auto path = client.info(peer).value().paths[0];
+        srtt += path.srtt_ms;
+        retries += path.retry_packets;
+      }
+      std::cerr << "sample," << ms(received - start) << ',' << offered << ','
+                << accepted << ',' << echoed << ',' << timely << ','
+                << srtt / w.peers << ',' << retries << std::endl;
+      next_sample = received + 250ms;
     }
     if (received >= end && echoed == accepted)
       break;

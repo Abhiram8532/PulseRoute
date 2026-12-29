@@ -99,6 +99,25 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertIn("Trial data · Redundant · 1 row", [item.label for item in app.expander])
 
+    def test_load_tests(self):
+        from streamlit.testing.v1 import AppTest
+        import load_view
+        rows = load_view.load()
+        bars = load_view.breakdown(rows)
+        self.assertEqual([sum(group) for group in zip(*(s.y for s in bars.data))],
+                         rows.planned.tolist())
+        app = AppTest.from_file(str(DASH / "app.py"), default_timeout=45).run()
+        app.get("button_group")[0].select("Load tests").run()
+        app.selectbox(key="load_case").select("soak").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.get("plotly_chart")), 2)
+        folder = DASH.parent / "build/release"
+        if (folder / "pulse_load").exists():
+            samples = list(load_view.stream(folder, "steady"))
+            self.assertGreater(len(samples), 2)
+            self.assertGreater(samples[-1]["echoed"], 0)
+            self.assertLessEqual(samples[-2]["Echoed"], samples[-1]["echoed"])
+
     def test_chart_values(self):
         from trials import SCHEDULERS
         avg = means(select(load_trials(False), "dynamic", None), False)
