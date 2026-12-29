@@ -320,6 +320,28 @@ void validation() {
   check(server.poll().empty() &&
             !server.info(events.front().peer)->retained_ranges,
         "invalid fragments");
+
+  // A short tail arrives before a full prefix, followed by duplicates on
+  // both sides of delivery. Each fragment must retain its original offset.
+  ready.append(7, '\0'); // Stream 0 and the first three bytes of ID 1.
+  ready.push_back(1);
+  auto fragment = [&](unsigned index, const std::string &bytes) {
+    auto body = ready;
+    body.push_back(char(index));
+    body.push_back(3);
+    sender.send(server.local().port, {1 + index, body + bytes, Kind::reliable});
+  };
+  const std::string first(network_fragment, 'a'), second(network_fragment, 'b');
+  fragment(2, "end");
+  fragment(2, "duplicate");
+  fragment(0, first);
+  check(server.poll().empty(), "premature delivery");
+  fragment(1, second);
+  fragment(2, "duplicate");
+  events = server.poll();
+  check(events.size() == 1 && events[0].type == EventType::message &&
+            events[0].delivery.payload == first + second + "end",
+        "reordered fragments");
 }
 } // namespace
 int main(int argc, char **argv) try {

@@ -66,9 +66,11 @@ classDiagram
 
 The [session API](CLIENT.md) handles packetization and ACK bookkeeping for applications. Lower-level callers can use the queue and window independently. A session chooses a policy at construction.
 
+The queue caches the index of the earliest deadline. Reading it, skipping expiry when nothing is due and selecting an eligible earliest-deadline packet take constant time. Expiring messages, removing the indexed entry or finding an eligible alternative may still scan the queue. Erasing an element from the vector can shift later entries. Multipath dispatch commits the selected candidate before any queue mutation, avoiding a second ranking pass.
+
 **Weighted fair queueing (WFQ)** uses a self-clocked approximation. The scheduler considers the first eligible packet per stream. It adds wire bytes divided by priority to that stream's virtual service and selects the smallest resulting finish value. Only dispatch commits the charge. A newly active stream starts at current virtual time. Retired streams keep no credit. Keep priority constant within a stream for stable service weights. Equal finish values retain insertion order.
 
-The fair scheduler uses O(q log s) work per selection for q queued packets across s active streams, and O(s) service state. Expiry and replacement do not charge service. Pacing and byte credit still apply. This policy provides no strict delay bound.
+The queue tracks the packet count for each active stream after the first fair lookup. Subsequent selections reuse that state and stop once all streams have an eligible packet. The fair scheduler uses O(q log s) work per selection for q queued packets across s active streams, and O(s) service state. Expiry and replacement do not charge service. Pacing and byte credit still apply. This policy provides no strict delay bound.
 
 ## Adaptive scheduling
 

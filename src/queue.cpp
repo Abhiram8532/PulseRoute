@@ -1,28 +1,46 @@
 #include "pulseroute/pulse.hpp"
 #include <algorithm>
 #include <cmath>
-#include <set>
+#include <utility>
 namespace pulse {
-void Queue::retire_idle_streams() {
+void Queue::reindex() {
+  earliest_ = 0;
+  for (size_t i = 1; i < pending_.size(); ++i)
+    if (pending_[i].deadline < pending_[earliest_].deadline)
+      earliest_ = i;
+}
+void Queue::erase_at(size_t index) {
+  pending_.erase(pending_.begin() + index);
+  if (index == earliest_)
+    reindex();
+  else if (index < earliest_)
+    --earliest_;
+}
+void Queue::retire(uint32_t stream) {
   if (service_.empty())
     return;
-  std::set<uint32_t> active;
-  for (const auto &m : pending_)
-    active.insert(m.stream);
-  std::erase_if(service_, [&](const auto &entry) {
-    return !active.contains(entry.first);
-  });
-  if (active.empty())
+  auto it = service_.find(stream);
+  if (!--it->second.queued)
+    service_.erase(it);
+  if (service_.empty())
     virtual_time_ = 0;
 }
 void Queue::expire(Time now) {
-  auto removed = std::erase_if(
-      pending_, [now](const Message &m) { return m.deadline <= now; });
-  stats_.expired += removed;
-  if (removed)
-    retire_idle_streams();
+  if (pending_.empty() || earliest_deadline() > now)
+    return;
+  stats_.expired += std::erase_if(pending_, [&](const Message &m) {
+    if (m.deadline > now)
+      return false;
+    retire(m.stream);
+    return true;
+  });
+  reindex();
 }
-Admission Queue::try_push(const Message &m, Time now) {
+Admission Queue::try_push(const Message &m, Time now) { return admit(m, now); }
+Admission Queue::try_push(Message &&m, Time now) {
+  return admit(std::move(m), now);
+}
+template <class M> Admission Queue::admit(M &&m, Time now) {
   expire(now);
   if (m.packet.data.empty() || m.packet.data.size() > max_payload ||
       (m.packet.kind != Kind::data && m.packet.kind != Kind::reliable) ||
@@ -39,7 +57,7 @@ Admission Queue::try_push(const Message &m, Time now) {
                  item.replacement_key == m.replacement_key;
         });
     if (old != pending_.end()) {
-      pending_.erase(old);
+      erase_at(old - pending_.begin());
       ++stats_.replaced;
       replaced = true;
     }
@@ -48,9 +66,13 @@ Admission Queue::try_push(const Message &m, Time now) {
     ++stats_.rejected;
     return Admission::full;
   }
-  if (!service_.empty())
-    service_.try_emplace(m.stream, virtual_time_);
-  pending_.push_back(m);
+  pending_.push_back(std::forward<M>(m));
+  if (!service_.empty() && !replaced)
+    ++service_.try_emplace(pending_.back().stream, Service{virtual_time_})
+          .first->second.queued;
+  if (pending_.size() == 1 ||
+      pending_.back().deadline < pending_[earliest_].deadline)
+    earliest_ = pending_.size() - 1;
   pending_.back().queued_at = now;
   return replaced ? Admission::replaced : Admission::accepted;
 }
@@ -58,10 +80,7 @@ std::optional<Message> Queue::take(Policy policy, Time now, uint32_t rate) {
   return take(policy, now, Budget{rate});
 }
 Time Queue::earliest_deadline() const {
-  Time result = Time::max();
-  for (auto &m : pending_)
-    result = std::min(result, m.deadline);
-  return result;
+  return pending_.empty() ? Time::max() : pending_[earliest_].deadline;
 }
 static bool eligible(const Message &m, const Budget &budget) {
   return m.packet.data.size() + 12 <= budget.bytes &&
@@ -145,23 +164,36 @@ const Message *Queue::candidate(Policy policy, Time now,
     throw std::invalid_argument("zero rate");
   if (pending_.empty())
     return {};
+  if (policy == Policy::edf && eligible(pending_[earliest_], budget))
+    return &pending_[earliest_];
   if (policy == Policy::adaptive_v2)
     return adaptive_v2(now, budget);
   if (policy == Policy::wfq) {
     // Self-clocked fair queueing. Charge wire bytes, including the header.
-    std::set<uint32_t> considered;
+    if (service_.empty()) {
+      for (const auto &m : pending_)
+        ++service_.try_emplace(m.stream, Service{virtual_time_})
+              .first->second.queued;
+    }
+    for (auto &[id, state] : service_)
+      state.considered = false;
     const Message *best = nullptr;
     double first = 0;
+    auto remaining = service_.size();
     for (const auto &m : pending_) {
-      if (!eligible(m, budget) || !considered.insert(m.stream).second)
+      if (!eligible(m, budget))
         continue;
-      auto it = service_.find(m.stream);
-      double start = it == service_.end() ? virtual_time_ : it->second;
-      double finish = start + (m.packet.data.size() + 12.0) / m.priority;
+      auto &state = service_.at(m.stream);
+      if (state.considered)
+        continue;
+      state.considered = true;
+      double finish = state.finish + (m.packet.data.size() + 12.0) / m.priority;
       if (!best || finish < first) {
         first = finish;
         best = &m;
       }
+      if (!--remaining)
+        break;
     }
     return best;
   }
@@ -181,11 +213,16 @@ const Message *Queue::candidate(Policy policy, Time now,
            (1 + cost / remaining) / bytes;
   };
   auto best = pending_.end();
+  double best_score = 0;
   for (auto i = pending_.begin(); i != pending_.end(); ++i) {
     if (!eligible(*i, budget))
       continue;
+    if (policy == Policy::fifo)
+      return &*i;
     if (best == pending_.end()) {
       best = i;
+      if (policy == Policy::adaptive)
+        best_score = score(*i);
       continue;
     }
     bool better = false;
@@ -201,7 +238,10 @@ const Message *Queue::candidate(Policy policy, Time now,
       better = i->deadline < best->deadline;
       break;
     case Policy::adaptive:
-      better = score(*i) > score(*best);
+      if (double value = score(*i); value > best_score) {
+        best_score = value;
+        better = true;
+      }
       break;
     }
     if (better)
@@ -217,19 +257,20 @@ std::optional<Message> Queue::take(Policy policy, Time now,
   auto chosen = candidate(policy, now, budget);
   if (!chosen)
     return {};
+  return take_selected(policy, chosen);
+}
+Message Queue::take_selected(Policy policy, const Message *chosen) {
   auto best = pending_.begin() + (chosen - pending_.data());
   if (policy == Policy::wfq) {
-    for (const auto &item : pending_)
-      service_.try_emplace(item.stream, virtual_time_);
-    auto &finish = service_.at(best->stream);
+    auto &finish = service_.at(best->stream).finish;
     finish += (best->packet.data.size() + 12.0) / best->priority;
     virtual_time_ = std::max(virtual_time_, finish);
   }
   if (policy == Policy::adaptive_v2 && options_.fairness_interval)
     since_fair_ = (since_fair_ + 1) % options_.fairness_interval;
   auto m = std::move(*best);
-  pending_.erase(best);
-  retire_idle_streams();
+  erase_at(best - pending_.begin());
+  retire(m.stream);
   return m;
 }
 } // namespace pulse

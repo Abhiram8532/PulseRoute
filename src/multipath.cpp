@@ -46,10 +46,10 @@ Budget Multipath::budget(size_t i) const {
   b.allow_retry = true;
   return b;
 }
-Admission Multipath::submit(const Message &m, Time now) {
+Admission Multipath::submit(Message m, Time now) {
   if (m.packet.id & probe_bit || pending_.contains(m.packet.id))
     return Admission::invalid;
-  return queue_.try_push(m, now);
+  return queue_.try_push(std::move(m), now);
 }
 void Multipath::acknowledge(size_t i, const Packet &p, Time now) {
   auto &r = routes_.at(i);
@@ -127,9 +127,14 @@ void Multipath::start_probe(size_t i, Time now,
   out.push_back({i, ping.packet, Reason::probe, 0});
 }
 std::vector<Transmission> Multipath::poll(Time now) {
+  std::vector<Transmission> out;
+  poll_into(now, out);
+  return out;
+}
+void Multipath::poll_into(Time now, std::vector<Transmission> &out) {
+  out.clear();
   update(now);
   deferred_ = {now, now};
-  std::vector<Transmission> out;
   for (size_t i = 0; i < 2; ++i)
     if (enabled(i))
       start_probe(i, now, out);
@@ -139,6 +144,7 @@ std::vector<Transmission> Multipath::poll(Time now) {
       size_t path;
       double score;
       Delivery *retry;
+      const Message *selected = nullptr;
     };
     std::optional<Choice> best;
     for (size_t i = 0; i < 2; ++i) {
@@ -175,7 +181,7 @@ std::vector<Transmission> Multipath::poll(Time now) {
         }
         auto score = rank(*m, now, b, cc);
         if (!best || score > best->score)
-          best = Choice{i, score, nullptr};
+          best = Choice{i, score, nullptr, m};
       }
     }
     if (!best)
@@ -194,32 +200,34 @@ std::vector<Transmission> Multipath::poll(Time now) {
       out.push_back({i, d->message.packet, Reason::retry, attempt});
       continue;
     }
-    auto b = budget(i);
-    if (pending_.size() >= 512)
-      b.allow_reliable = false;
-    auto m = queue_.take(policy_, now, b).value();
+    // No queue mutation since candidate selection, even when both routes
+    // were scored. Commit the winner without ranking the queue again.
+    auto m = queue_.take_selected(policy_, best->selected);
     auto &p = m.packet;
     w.track(m, now);
-    out.push_back({i, p, Reason::original, 0});
-    if (p.kind != Kind::reliable)
+    if (p.kind != Kind::reliable) {
+      out.push_back({i, std::move(p), Reason::original, 0});
       continue;
-    auto &d = pending_.emplace(p.id, Delivery{m}).first->second;
+    }
+    out.push_back({i, p, Reason::original, 0});
+    const auto id = p.id;
+    auto &d = pending_.emplace(id, Delivery{std::move(m)}).first->second;
     d.attempts[i] = 1;
     d.last = i;
     auto j = 1 - i;
     auto &other = routes_[j];
     auto alt = budget(j);
-    if (mode_ == Routing::redundant && enabled(j) && m.priority >= 80 &&
-        p.data.size() <= 256 && other.up &&
-        other.window.control().ready() <= now && fits(m, alt) &&
-        eta_ms(m, alt) <= remaining(m, now)) {
-      other.window.track(m, now);
-      out.push_back({j, p, Reason::replica, 0});
+    const auto &original = d.message;
+    if (mode_ == Routing::redundant && enabled(j) && original.priority >= 80 &&
+        original.packet.data.size() <= 256 && other.up &&
+        other.window.control().ready() <= now && fits(original, alt) &&
+        eta_ms(original, alt) <= remaining(original, now)) {
+      other.window.track(original, now);
+      out.push_back({j, original.packet, Reason::replica, 0});
       ++stats_.replicas;
       d.attempts[j] = 1;
     }
   }
-  return out;
 }
 Time Multipath::wake(Time now) {
   Time next = queue_.earliest_deadline();

@@ -82,6 +82,10 @@ Other CMake projects can link `PulseRoute::pulseroute` through `add_subdirectory
 
 The original `Client` and `SessionReceiver` use loopback. The `Node` API supports network peers and integrates the multipath controller. The benchmark drivers support simulated links, connected UDP sockets and Linux network namespaces. The protocol provides no peer authentication, encryption, persistent duplicate history or hard real-time guarantee.
 
+## C++ performance
+
+On Linux loopback with 16 simultaneous sessions, the batched UDP transport delivered **133,827 messages/s**, up from 91,981 in the previous implementation. Weighted fair queueing dispatched **3.84×** as many packets per second in a separate queue benchmark. Each socket reserves 38,400 bytes for reusable wire buffers plus metadata. See the [performance report](benchmarks/PERFORMANCE.md) for the 12 paired runs per workload, latency, allocation counts, CPU profiles and reproduction steps.
+
 ## Benchmark results
 
 The benchmark suite covers **180 scheduling trials and 80 multipath trials**. Each scenario uses five paired seeds. Timely utility measures the share of offered message value that reaches the receiver by deadline.

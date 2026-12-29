@@ -1,4 +1,5 @@
 #include "network_socket.hpp"
+#include <bitset>
 #include <cmath>
 #include <sys/random.h>
 #include <system_error>
@@ -38,8 +39,9 @@ uint64_t read(std::string_view s, size_t offset, size_t bytes) {
 struct Assembly {
   uint32_t stream;
   Kind kind;
-  unsigned count, received = 0;
-  std::vector<std::string> parts;
+  unsigned count;
+  std::bitset<max_fragments> seen;
+  std::string payload;
 };
 
 struct Peer {
@@ -79,13 +81,12 @@ struct Peer {
   uint8_t flags(size_t path) const {
     return (outgoing ? 4 : 0) | (dual ? 2 : 0) | uint8_t(path);
   }
-  std::string header(Op op, size_t path = 0) const {
-    std::string out = "PN\1";
+  void header(std::string &out, Op op, size_t path = 0) const {
+    out = "PN\1";
     out.push_back(char(op));
     out.push_back(char(flags(path)));
     put(out, client, 8);
     put(out, server, 8);
-    return out;
   }
 
   Admission submit(std::string_view data, MessageOptions o, Time now) {
@@ -101,12 +102,15 @@ struct Peer {
     auto first = next;
     Admission result = Admission::accepted;
     for (size_t i = 0; i < count; ++i) {
-      auto body = header(Op::data);
+      auto part = data.substr(i * network_fragment, network_fragment);
+      std::string body;
+      body.reserve(header_size + 10 + part.size());
+      header(body, Op::data);
       put(body, o.stream, 4);
       put(body, first, 4);
       put(body, i, 1);
       put(body, count, 1);
-      body.append(data.substr(i * network_fragment, network_fragment));
+      body.append(part);
       Message msg{
           {next, std::move(body), o.reliable ? Kind::reliable : Kind::data},
           now + o.lifetime,
@@ -117,7 +121,7 @@ struct Peer {
         msg.fragment_group = first;
       if (o.replace)
         msg.replacement_key = o.stream;
-      result = transport.submit(msg, now);
+      result = transport.submit(std::move(msg), now);
       if (result == Admission::invalid || result == Admission::full)
         return result;
       ++next;
@@ -128,7 +132,7 @@ struct Peer {
   // Accept duplicates for feedback but never deliver a range twice. Reject
   // a range that overlaps another message, even when fragments arrive out of
   // order.
-  bool accept(const Packet &p, std::optional<Delivery> &delivery) {
+  bool accept(const detail::PacketView &p, std::optional<Delivery> &delivery) {
     std::string_view body = p.data;
     if (body.size() <= 31)
       return false;
@@ -153,22 +157,29 @@ struct Peer {
         floor = std::max(floor, first + count - history_size);
       while (!ranges.empty() && ranges.begin()->first < floor)
         ranges.erase(ranges.begin());
-      it = ranges.emplace_hint(
-          it, first,
-          Assembly{stream, p.kind, count, 0, std::vector<std::string>(count)});
+      it = ranges.emplace_hint(it, first,
+                               Assembly{stream, p.kind, count, {}, {}});
     }
     auto &a = it->second;
     if (a.stream != stream || a.kind != p.kind || a.count != count)
       return false;
-    if (a.received == count || !a.parts[index].empty())
+    if (a.seen.test(index))
       return true;
-    a.parts[index] = body;
-    if (++a.received == count) {
-      delivery = Delivery{stream, {}};
-      for (auto &part : a.parts)
-        delivery->payload += part;
-      a.parts.clear();
+    a.seen.set(index);
+    if (count == 1) {
+      delivery = Delivery{stream, std::string(body)};
+      return true;
     }
+    // All non-final fragments are full sized. Leave space for any missing
+    // prefix and fill each hole in place, even if the short tail came first.
+    const size_t offset = index * network_fragment;
+    if (a.payload.empty())
+      a.payload.reserve(count * network_fragment);
+    if (a.payload.size() < offset)
+      a.payload.resize(offset);
+    a.payload.replace(offset, body.size(), body);
+    if (a.seen.count() == count)
+      delivery = Delivery{stream, std::move(a.payload)};
     return true;
   }
 };
@@ -179,6 +190,8 @@ struct Node::Impl {
   std::array<std::unique_ptr<UdpSocket>, 2> sockets;
   PeerId serial = 0;
   std::map<PeerId, Peer> peers;
+  std::vector<Transmission> ready;
+  Packet control_packet;
   Impl(Address local, NetworkOptions opts, std::optional<Address> alternate)
       : options(opts) {
     if (!opts.max_peers || opts.idle_timeout < 1s || opts.idle_timeout > 24h ||
@@ -195,8 +208,9 @@ struct Node::Impl {
     return *sockets[path];
   }
   void control(const Peer &p, size_t path, Op op, uint32_t id = 0) {
-    socket(p.socket_index[path])
-        .send(*p.remote[path], {id, p.header(op, path), Kind::data});
+    control_packet.id = id;
+    p.header(control_packet.data, op, path);
+    socket(p.socket_index[path]).enqueue(*p.remote[path], control_packet);
   }
   Peer *lookup(uint64_t client) {
     for (auto &[id, p] : peers)
@@ -224,8 +238,9 @@ struct Node::Impl {
     p.heard = now;
   }
 
-  void receive(size_t local, const UdpAddress &from, const Packet &packet,
-               Time now, std::vector<NetworkEvent> &events) {
+  void receive(size_t local, const UdpAddress &from,
+               const detail::PacketView &packet, Time now,
+               std::vector<NetworkEvent> &events) {
     const auto &body = packet.data;
     if (body.size() < header_size || !body.starts_with("PN\1"))
       return;
@@ -315,30 +330,43 @@ struct Node::Impl {
     }
     if (!p.open())
       return;
-    for (auto &tx : p.transport.poll(now)) {
+    p.transport.poll_into(now, ready);
+    for (auto &tx : ready) {
       if (tx.reason == Reason::probe)
-        tx.packet.data = p.header(Op::probe, tx.path);
+        p.header(tx.packet.data, Op::probe, tx.path);
       else {
         tx.packet.data[4] = char(p.flags(tx.path));
         ++p.sent[tx.path];
       }
-      socket(p.socket_index[tx.path]).send(*p.remote[tx.path], tx.packet);
+      socket(p.socket_index[tx.path]).enqueue(*p.remote[tx.path], tx.packet);
     }
+  }
+  void flush() {
+    for (auto &s : sockets)
+      if (s)
+        s->flush();
   }
   std::vector<NetworkEvent> poll() {
     std::vector<NetworkEvent> events;
     for (size_t i = 0; i < 2 && sockets[i]; ++i) {
-      for (unsigned n = 0; n < 64; ++n) {
-        UdpAddress from;
-        std::optional<Packet> packet;
-        try {
-          packet = socket(i).receive(from);
-        } catch (const std::invalid_argument &) {
-          continue; // Invalid wire format consumes one unit of the read budget.
-        }
-        if (!packet)
+      auto &input = socket(i);
+      unsigned remaining = 64;
+      while (remaining) {
+        const auto count = input.receive_batch(remaining);
+        if (!count)
           break;
-        receive(i, from, *packet, Clock::now(), events);
+        remaining -= count;
+        for (unsigned slot = 0; slot < count; ++slot) {
+          detail::PacketView packet;
+          try {
+            packet = input.packet(slot);
+          } catch (const std::invalid_argument &) {
+            continue; // A malformed datagram still consumes its read budget.
+          }
+          receive(i, input.source(slot), packet, Clock::now(), events);
+        }
+        if (count < UdpSocket::slots)
+          break;
       }
     }
     const auto now = Clock::now();
@@ -362,6 +390,7 @@ struct Node::Impl {
       service(p, now);
       ++it;
     }
+    flush();
     return events;
   }
 };
@@ -445,6 +474,7 @@ bool Node::close(PeerId peer) {
   for (size_t i = 0; i < 2; ++i)
     if (p.joined[i])
       impl_->control(p, i, Op::close);
+  impl_->flush();
   impl_->peers.erase(it);
   return true;
 }

@@ -1,7 +1,9 @@
 #include "pulseroute/pulse.hpp"
+#include "wire.hpp"
 #include <arpa/inet.h>
 #include <array>
 #include <climits>
+#include <cstring>
 #include <poll.h>
 #include <system_error>
 #include <unistd.h>
@@ -20,22 +22,28 @@ sockaddr_in address(uint16_t port) {
   return addr;
 }
 } // namespace
-std::string encode(const Packet &p) {
+size_t detail::encode_into(const Packet &p, std::span<char> dest) {
   if ((p.kind == Kind::ack) != p.data.empty() || p.kind > Kind::reliable ||
-      p.data.size() > max_payload)
+      p.data.size() > max_payload || dest.size() < 12 + p.data.size())
     throw std::invalid_argument("payload length");
-  std::string wire = "PRTE";
-  wire.push_back(1);
-  wire.push_back(static_cast<char>(p.kind));
-  auto append = [&](uint32_t n, int bytes) {
-    for (int i = bytes - 1; i >= 0; --i)
-      wire.push_back(static_cast<char>((n >> (8 * i)) & 255));
-  };
-  append(p.id, 4);
-  append(p.data.size(), 2);
-  return wire + p.data;
+  std::memcpy(dest.data(), "PRTE", 4);
+  dest[4] = 1;
+  dest[5] = static_cast<char>(p.kind);
+  const uint32_t id = htonl(p.id);
+  const uint16_t length = htons(p.data.size());
+  std::memcpy(dest.data() + 6, &id, sizeof(id));
+  std::memcpy(dest.data() + 10, &length, sizeof(length));
+  std::memcpy(dest.data() + 12, p.data.data(), p.data.size());
+  return 12 + p.data.size();
 }
-Packet decode(std::string_view wire) {
+std::string encode(const Packet &p) {
+  if (p.data.size() > max_payload)
+    throw std::invalid_argument("payload length");
+  std::string wire(12 + p.data.size(), '\0');
+  detail::encode_into(p, wire);
+  return wire;
+}
+detail::PacketView detail::decode_view(std::string_view wire) {
   if (wire.size() < 12 || wire.size() > 1200 || wire.substr(0, 4) != "PRTE" ||
       wire[4] != 1 || uint8_t(wire[5]) > 2 ||
       ((wire[5] == 1) != (wire.size() == 12)))
@@ -48,7 +56,11 @@ Packet decode(std::string_view wire) {
   };
   if (read(10, 2) != wire.size() - 12)
     throw std::invalid_argument("length mismatch");
-  return {read(6, 4), std::string(wire.substr(12)), Kind(uint8_t(wire[5]))};
+  return {read(6, 4), wire.substr(12), Kind(uint8_t(wire[5]))};
+}
+Packet decode(std::string_view wire) {
+  auto view = detail::decode_view(wire);
+  return {view.id, std::string(view.data), view.kind};
 }
 Endpoint::Endpoint(uint16_t port)
     : fd_(socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)) {

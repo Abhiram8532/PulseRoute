@@ -80,6 +80,12 @@ Poll repeatedly. Watch each `native_handle(i)` for readability and use the absol
 
 `send()` copies admitted bytes. It returns `accepted`, `replaced`, `full` or `invalid` using the same [message options](CLIENT.md#message-options) as the loopback client. A queue accepts a fragmented payload as one batch. Stream replacement applies only to an unsent single fragment. Arrival order may differ from submission order.
 
+### UDP batching
+
+Each socket has 16 transmit slots and 16 receive slots shared by all peers. The slots reserve 38,400 bytes of wire storage per socket, plus addresses and descriptors. A poll reads up to 64 datagrams per socket with nonblocking `recvmmsg`. Truncated or malformed frames count toward that limit. The decoder borrows the receive slot during processing. A fragmented message uses one contiguous buffer and a 64-bit receipt mask. Fragments fill their final offsets even if the last fragment arrives first. Delivered events own their payloads.
+
+The transport applies pacing and congestion limits before batching. A full transmit batch, the end of `poll()` or a local close flushes ready datagrams with `sendmmsg`. A lone message never waits for another message to fill a batch. A partial write advances past the sent prefix. An interrupted call retries the same prefix. A transient socket failure counts as a lost attempt for the first unsent packet, and the socket proceeds to the next destination. Reliable packets retain their normal retry timers.
+
 ### Limits and recovery
 
 | Resource | Behavior |
@@ -101,7 +107,7 @@ Build all test targets and run the networking subset with
 
 ```bash
 cmake --build build/release
-ctest --test-dir build/release -R '^network_' --output-on-failure
+ctest --test-dir build/release -R '^(network|batch)_' --output-on-failure
 ```
 
-[Lifecycle tests](../tests/network.cpp) check full-size binary delivery, backpressure, concurrent address families, a 4,352-message session, restart recovery, resource cleanup, wrong-source rejection, replication and failover through a controlled UDP relay. [Process tests](../tests/network.py) launch three concurrent clients. Main-branch CI also runs both address families across [two Linux network namespaces](../tests/netem.py) connected by a rate-limited virtual Ethernet pair. This emulates separate network stacks on one kernel.
+[Batch tests](../tests/batch.cpp) exercise multiple destinations, short sends, interruptions, transient loss, malformed frames and slot reuse. [Lifecycle tests](../tests/network.cpp) check full-size binary delivery, backpressure, concurrent address families, a 4,352-message session, restart recovery, resource cleanup, wrong-source rejection, replication and failover through a controlled UDP relay. [Process tests](../tests/network.py) launch three concurrent clients. Main-branch CI also runs both address families across [two Linux network namespaces](../tests/netem.py) connected by a rate-limited virtual Ethernet pair. This emulates separate network stacks on one kernel.

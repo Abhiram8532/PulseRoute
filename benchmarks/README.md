@@ -2,6 +2,8 @@
 
 [Adaptive Scheduler 2.0](SCHEDULER.md) extends the original five-policy matrix. It has separate [five-seed trials](results/adaptive_v2_runs.csv) and a [30-seed component comparison](results/ablation_summary.csv). Its feedback and pacing rules differ from those in the table below.
 
+The [C++ performance comparison](PERFORMANCE.md) measures CPU cost, allocation traffic, UDP calls and throughput on a real host.
+
 ## Original results
 
 Mean percentage of offered utility delivered on time across five paired seeds. Larger values are better. These are discrete-event simulation results with shared pacing, retry and congestion logic and a synthetic workload.

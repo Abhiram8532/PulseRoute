@@ -75,14 +75,27 @@ struct Stats {
 class Queue {
   std::vector<Message> pending_;
   size_t capacity_;
+  // Earliest queued deadline, with insertion order as the tie breaker.
+  size_t earliest_ = 0;
+  friend class Multipath;
+  Message take_selected(Policy policy, const Message *chosen);
+  void reindex();
+  void erase_at(size_t index);
   Stats stats_;
   SchedulerOptions options_;
   unsigned since_fair_ = 0;
   const Message *adaptive_v2(Time now, Budget budget) const;
   // Virtual service already received by each backlogged stream.
   double virtual_time_ = 0;
-  std::map<uint32_t, double> service_;
-  void retire_idle_streams();
+  struct Service {
+    double finish;
+    size_t queued = 0;
+    bool considered = false;
+  };
+  // Lazily populated on the first fair-queue lookup.
+  mutable std::map<uint32_t, Service> service_;
+  void retire(uint32_t stream);
+  template <class M> Admission admit(M &&message, Time now);
 
 public:
   void expire(Time);
@@ -92,6 +105,7 @@ public:
       throw std::invalid_argument("negative fairness wait");
   }
   Admission try_push(const Message &, Time);
+  Admission try_push(Message &&, Time);
   bool push(const Message &m, Time now) {
     auto result = try_push(m, now);
     return result == Admission::accepted || result == Admission::replaced;

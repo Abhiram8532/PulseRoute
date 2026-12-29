@@ -60,8 +60,10 @@ public:
     return queue_.available();
   }
   bool drained() const { return !queue_.size() && pending_.empty(); }
-  Admission submit(const Message &message, Time now);
+  Admission submit(Message message, Time now);
   std::vector<Transmission> poll(Time now);
+  // Reuse the caller's vector across polls. Replaces any prior contents.
+  void poll_into(Time now, std::vector<Transmission> &out);
   void acknowledge(size_t path, const Packet &ack, Time now);
   Time wake(Time now);
   const Route &route(size_t i) const { return routes_.at(i); }

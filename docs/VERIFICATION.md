@@ -21,11 +21,11 @@ The two build directories are independent. The default compile parallelism is tw
 
 | Stage | What must pass |
 |---|---|
-| Release | 75 CTest cases including [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
+| Release | 79 CTest cases including [UDP batching](../tests/batch.cpp), [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
 | Dashboard | Eight checks covering data, aggregates, charts, filters, exports and a live six-policy UDP run |
 | Replay | 180 scheduling and 80 multipath trials plus the 1,440-run scheduler study reproduce all 11 deterministic CSVs byte for byte. The study reuses the five dashboard seeds |
 | UDP demo | Run two live UDP examples and match all 60 simulation rows for the dynamic, outage and lossy-alert scenarios |
-| Sanitizers | The same 75 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
+| Sanitizers | The same 79 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
 | Package | Verify the checksum, extract the archive and run the demo, session example, concurrent network clients, sender, receiver and both benchmark drivers |
 
 A separate CMake project compiles and runs against the installed package. The dashboard test skips its live case when run alone without a benchmark executable. The full release stage builds that executable first. Simulation output goes to `build/release/replay`. Host-dependent resource measurements in `profile.csv` and real UDP timings are excluded from the byte comparison. The dashboard checks the published host measurements against the trial keys.

@@ -1,4 +1,5 @@
 #include "network_socket.hpp"
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cstring>
 #include <system_error>
@@ -90,27 +91,66 @@ UdpAddress UdpSocket::destination(const Address &address) const {
         "missing remote address, port or matching address family");
   return remote;
 }
-void UdpSocket::send(const UdpAddress &to, const Packet &packet) const {
-  const auto wire = encode(packet);
-  ssize_t n;
-  do {
-    n = sendto(fd_, wire.data(), wire.size(), 0,
-               reinterpret_cast<const sockaddr *>(&to.address), to.length);
-  } while (n < 0 && errno == EINTR);
-  if (n < 0 && lost(errno))
-    return;
-  checked(n, "sendto");
-  if (size_t(n) != wire.size())
-    throw std::runtime_error("short UDP send");
+UdpSocket::Batch::Batch() {
+  for (unsigned i = 0; i < slots; ++i) {
+    vectors[i] = {buffers[i].data(), buffers[i].size()};
+    auto &h = messages[i].msg_hdr;
+    h.msg_iov = &vectors[i];
+    h.msg_iovlen = 1;
+    h.msg_name = &addresses[i].address;
+    h.msg_namelen = sizeof(sockaddr_storage);
+  }
 }
-std::optional<Packet> UdpSocket::receive(UdpAddress &source) const {
-  std::array<char, max_payload + 13> buf;
-  auto n =
-      recvfrom(fd_, buf.data(), buf.size(), 0,
-               reinterpret_cast<sockaddr *>(&source.address), &source.length);
+
+void UdpSocket::enqueue(const UdpAddress &to, const Packet &p) {
+  const auto i = queued_;
+  tx_.vectors[i].iov_len = encode_into(p, tx_.buffers[i]);
+  tx_.addresses[i] = to;
+  tx_.messages[i].msg_hdr.msg_namelen = to.length;
+  if (++queued_ == slots)
+    flush();
+}
+
+void UdpSocket::flush() {
+  const auto count = queued_;
+  queued_ = 0;
+  for (unsigned offset = 0; offset < count;) {
+    int n = sendmmsg(fd_, tx_.messages.data() + offset, count - offset,
+                     MSG_DONTWAIT);
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n < 0 && lost(errno)) {
+      // Treat only this attempt as lost. A subsequent slot may be for a
+      // different destination. Reliable traffic retains its normal retry.
+      ++offset;
+      continue;
+    }
+    checked(n, "sendmmsg");
+    if (!n)
+      throw std::runtime_error("sendmmsg made no progress");
+    for (int j = 0; j < n; ++j)
+      if (tx_.messages[offset + j].msg_len != tx_.vectors[offset + j].iov_len)
+        throw std::runtime_error("short UDP send");
+    offset += n;
+  }
+}
+unsigned UdpSocket::receive_batch(unsigned remaining) {
+  const unsigned count = std::min(slots, remaining);
+  int n = recvmmsg(fd_, rx_.messages.data(), count, MSG_DONTWAIT, nullptr);
   if (n < 0 && (lost(errno) || errno == EINTR))
-    return {};
-  checked(n, "recvfrom");
-  return decode({buf.data(), size_t(n)});
+    return 0;
+  checked(n, "recvmmsg");
+  for (int i = 0; i < n; ++i) {
+    auto &h = rx_.messages[i].msg_hdr;
+    rx_.addresses[i].length = h.msg_namelen;
+    h.msg_namelen = sizeof(sockaddr_storage);
+  }
+  return n;
+}
+PacketView UdpSocket::packet(unsigned i) const {
+  const auto &frame = rx_.messages.at(i);
+  if (frame.msg_hdr.msg_flags & MSG_TRUNC)
+    throw std::invalid_argument("oversized datagram");
+  return decode_view({rx_.buffers[i].data(), frame.msg_len});
 }
 } // namespace pulse::detail
