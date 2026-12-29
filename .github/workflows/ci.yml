@@ -65,3 +65,33 @@ jobs:
             build/PulseRoute-linux-x64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
+
+  guests:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the two endpoints
+        run: |
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/release --parallel 3 --target pulse_node pulse_load
+      - name: Prepare kernel and virtual hardware
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 linux-image-virtual busybox-static cpio zstd
+          image=$(find /boot -name 'vmlinuz-*-generic' | sort -V | tail -1)
+          test -n "$image"
+          sudo install -m 0644 "$image" build/guest-kernel
+          echo "KERNEL_RELEASE=${image##*/vmlinuz-}" >> "$GITHUB_ENV"
+      - name: Run a two-guest UDP trial
+        run: python3 tests/guests.py
+      - name: Save both guest consoles and client measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: PulseRoute-guests-${{ github.sha }}
+          path: build/guests/
+          retention-days: 14
