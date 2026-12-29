@@ -14,6 +14,7 @@ tar -czf "build/$archive" docs/CLI.md benchmarks/STRESS.md benchmarks/{run,paths
   cd build
   sha256sum "$archive" > "$archive.sha256"
   sha256sum -c "$archive.sha256"
+  cat "$archive.sha256"
 )
 # Run from the extracted archive, without imports from the source tree.
 stage=$(mktemp -d "$PWD/build/package.XXXXXXXX")

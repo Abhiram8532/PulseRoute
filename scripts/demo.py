@@ -57,7 +57,7 @@ def main():
     run("cmake", "-S", ROOT, "-B", BUILD, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DPULSEROUTE_BUILD_TOOLS=ON",
         f"-DPython3_EXECUTABLE={sys.executable}")
     run("cmake", "--build", BUILD, "--parallel", "2", "--target", "sender", "receiver",
-        "pulse_bench", "pulse_paths")
+        "pulse_bench", "pulse_paths", "pulse_node", "pulse_load")
     print("\n1 / Local UDP | send three messages", flush=True)
     run(sys.executable, ROOT / "tests/processes.py", BUILD, "processes")
     print("\n2 / Local UDP | drop the first ACK for diagnostics", flush=True)
@@ -65,6 +65,13 @@ def main():
     print("\n3 / Simulations | replay three scenarios", flush=True)
     with tempfile.TemporaryDirectory() as directory:
         simulate(Path(directory))
+        print("\n4 / Two processes | burst past queue capacity", flush=True)
+        run(sys.executable, BENCH / "stress.py", "--cases", "overload", "--duration-ms",
+            "450", "--out", directory)
+        with (Path(directory) / "stress_runs.csv").open() as stream:
+            result, = csv.DictReader(stream)
+        if not int(result["full"]) or not int(result["echoed"]):
+            raise RuntimeError("expected both backpressure and successful replies")
 
 
 if __name__ == "__main__":

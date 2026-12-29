@@ -7,9 +7,11 @@
 
 [Network API](docs/NETWORK.md) · [Loopback client](docs/CLIENT.md) · [Wire protocol](docs/PROTOCOL.md) · [Architecture](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) · [Verification](docs/VERIFICATION.md)
 
-**[Network sessions](docs/NETWORK.md)** on `main` support concurrent IPv4 and IPv6 clients, two-way messages, automatic reconnection and optional two-path failover. Use trusted networks. Payloads are unencrypted and peers are unauthenticated.
+**[Network sessions](docs/NETWORK.md)** support concurrent IPv4 and IPv6 clients, two-way messages, automatic reconnection and optional two-path failover. Plain UDP is for trusted networks. [Require WireGuard](docs/SECURITY.md) on both hosts for authenticated encryption.
 
-**[Adaptive Scheduler 2.0](benchmarks/SCHEDULER.md)** is available on `main` as an opt-in policy. It recovers timing feedback after message expiry and schedules fragmented messages by their remaining cost. The v1.1 release and the default client still use the original adaptive scheduler.
+**[Adaptive Scheduler 2.0](benchmarks/SCHEDULER.md)** is an opt-in policy. It recovers timing feedback after message expiry and schedules fragmented messages by their remaining cost. The v1.1 release and the default client still use the original adaptive scheduler.
+
+**[Technical report · v2.0](docs/PulseRoute-v2.0-Report.pdf)** · [Predictive routing study](benchmarks/MULTIPATH.md#predictive-routing-experiment) · [Command-line demo](docs/DEMO.md) · [Release notes](docs/RELEASE.md)
 
 ## Quick start
 
@@ -23,7 +25,7 @@ cd PulseRoute
 python3 scripts/demo.py
 ```
 
-The demo builds the C++ targets, sends three messages, drops an acknowledgment and verifies that the receiver delivers the retried message once. It then replays 60 simulation trials against the checked-in results. See [expected output and interpretation](docs/DEMO.md).
+The demo builds the C++ targets, sends three messages, drops an acknowledgment and verifies that the receiver delivers the retried message once. It then replays 60 simulation trials against the checked-in results and exercises a full queue with a second process. See [expected output and interpretation](docs/DEMO.md).
 
 ## Exchange messages between processes
 
@@ -80,7 +82,7 @@ Other CMake projects can link `PulseRoute::pulseroute` through `add_subdirectory
 | Telemetry | Smoothed RTT, RTT jitter, queue delay, timeout ratio and acknowledged delivery rate |
 | Multipath | Independent path probes, failover and selective replication through the [two-path API](benchmarks/MULTIPATH.md) |
 
-The original `Client` and `SessionReceiver` use loopback. The `Node` API supports network peers and integrates the multipath controller. The benchmark drivers support simulated links, connected UDP sockets and Linux network namespaces. The protocol provides no peer authentication, encryption, persistent duplicate history or hard real-time guarantee.
+The original `Client` and `SessionReceiver` use loopback. The `Node` API supports network peers and integrates the multipath controller. The benchmark drivers support simulated links, connected UDP sockets and Linux network namespaces. WireGuard protects host-to-host traffic when configured. Duplicate history is session-local and deadlines are best effort.
 
 ## Real UDP load tests
 
@@ -116,7 +118,7 @@ The [30-seed comparison](benchmarks/SCHEDULER.md) found usable RTT feedback in a
 
 ![PulseRoute showing the v1.1 scheduling policies on a dynamic link](dashboard/preview.png)
 
-The dashboard reads the [recorded trials](benchmarks/results) directly. Filter by scenario, policy and seed, compare latency and deadlines, or export the selected trials as CSV. The optional live check requires a built `pulse_bench` executable.
+The dashboard reads the [recorded trials](benchmarks/results) directly. Filter by scenario, policy and seed, compare latency and deadlines, or export the selected trials as CSV. The **Load tests** view compares the recorded stress trials and C++ optimization results. Run a five-second loopback test to chart live requests, echoes and smoothed RTT and inspect the retry count. Build `pulse_node`, `pulse_load` and `pulse_bench` with the demo first for live measurements.
 
 ```bash
 sudo apt install -y python3-venv

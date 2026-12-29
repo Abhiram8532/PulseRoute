@@ -24,6 +24,26 @@ The [benchmark](../benchmarks/main.cpp) drives the same scheduling and window lo
 
 The [network API](NETWORK.md) shares one or two sockets across peers. Each peer owns its own multipath controller with a queue, separate congestion windows, a bounded receive history and per-route handshake state. The node polls the sockets and returns application events by value. The [network example](../apps/node.cpp) combines socket readability with the earliest handshake, transport or expiry timer.
 
+### Live traffic across two paths
+
+```mermaid
+flowchart LR
+    Q[Peer queue] --> S[Select eligible message]
+    S --> D{Choose path}
+    D --> A[Window A]
+    D --> B[Window B]
+    A --> U[Bound UDP sockets]
+    B --> U
+    U -->|direct| R[Peer receiver]
+    U -->|protected mode| W[WireGuard interface]
+    W --> R
+    R -->|first complete message| App[Application]
+    R -->|ACK on arrival path| F[Update path RTT and credit]
+    F --> D
+```
+
+The first valid ACK ends logical retries for a replicated packet. Each window tracks its own in-flight bytes until its copy is resolved. The [optional forecast](../benchmarks/MULTIPATH.md#predictive-routing-experiment) adjusts delay estimates and limits redundant transmissions to critical traffic when the primary route looks risky. [Protected mode](SECURITY.md) requires the configured WireGuard device for all sockets.
+
 ## Ownership and interfaces
 
 ```mermaid

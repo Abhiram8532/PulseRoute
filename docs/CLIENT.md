@@ -24,7 +24,7 @@ cmake --build build/example
 ./build/example/consumer
 ```
 
-The [example CMake project](../examples/CMakeLists.txt) uses `find_package(PulseRoute 1.1 CONFIG REQUIRED)`. Include `<pulseroute/session.hpp>` in the application.
+The [example CMake project](../examples/CMakeLists.txt) uses `find_package(PulseRoute 2.0 CONFIG REQUIRED)`. Include `<pulseroute/session.hpp>` in the application.
 
 ## Session lifecycle
 

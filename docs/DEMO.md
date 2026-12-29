@@ -10,7 +10,7 @@ Use the project root inside Ubuntu 24.04 on WSL 2 or Linux with g++, CMake, Ninj
 python3 scripts/demo.py
 ```
 
-The first two stages use real loopback UDP sockets on available ports. The final stage simulates three network scenarios in a temporary directory, checks the generated records against the published data and exits. The command stops on a failed check.
+The first two stages use real loopback UDP sockets on available ports. The third stage simulates three network scenarios and checks the generated records against the published data. The fourth starts an echo server and offers a 160-request burst to its client. Expect 32 local queue rejections and 128 replies on a healthy loopback host. The command stops on a failed check.
 
 ## Send the latest position
 

@@ -21,14 +21,24 @@ The two build directories are independent. The default compile parallelism is tw
 
 | Stage | What must pass |
 |---|---|
-| Release | 88 CTest cases including [UDP stress tests](../tests/load_checks.py), [UDP batching](../tests/batch.cpp), [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
-| Dashboard | Eight checks covering data, aggregates, charts, filters, exports and a live six-policy UDP run |
-| Replay | 180 scheduling and 80 multipath trials plus the 1,440-run scheduler study reproduce all 11 deterministic CSVs byte for byte. The study reuses the five dashboard seeds |
+| Release | 93 CTest cases including [UDP stress tests](../tests/load_checks.py), [UDP batching](../tests/batch.cpp), [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
+| Dashboard | Nine checks covering data, aggregates, charts, filters, exports and a live six-policy UDP run |
+| Replay | 180 scheduling and 80 multipath trials plus the 1,440-run scheduler study reproduce the 11 original deterministic CSVs byte for byte. The study reuses the five dashboard seeds |
 | UDP demo | Run two live UDP examples and match all 60 simulation rows for the dynamic, outage and lossy-alert scenarios |
-| Sanitizers | The same 88 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
+| Sanitizers | The same 93 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
 | Package | Verify the checksum, extract the archive and run the demo, session example, concurrent network clients, sender, receiver and all three benchmark drivers |
 
 A separate CMake project compiles and runs against the installed package. The dashboard test skips its live case when run alone without a benchmark executable. The full release stage builds that executable first. Simulation output goes to `build/release/replay`. Host-dependent resource measurements in `profile.csv` and real UDP timings are excluded from the byte comparison. The dashboard checks the published host measurements against the trial keys.
+
+The predictive study adds 20 unique simulations to the 80 path controls. CI also replays both five-policy CSVs. The archived stress test recomputes all summaries from the recorded trials. No wall-clock speed threshold gates a build.
+
+Run `ctest --test-dir build/release -R timer_jitter -V` to compare recovery modes on the same 300-request trace. The check introduces 5 ms scheduling delays and loses three first attempts. It requires the low-latency mode to retry exactly three times and reduce p95 latency relative to the baseline.
+
+## Separate Linux guests and encrypted transport
+
+On main pushes, a second job boots two QEMU guests with different Linux boot IDs. Each guest has its own kernel and a minimal initramfs. Their virtual Ethernet adapters are connected by a private socket pair without host forwarding. The client offers four sessions of 20 requests/s for 3 seconds. CI records both consoles and the trial CSV in `PulseRoute-guests-<commit>` for 14 days. This validates independent kernels on one cloud runner. Physical links and separate physical hosts remain outside this test.
+
+The verification job also provisions a pair of kernel WireGuard devices inside temporary namespaces. It checks authenticated handshakes and encrypted UDP exchanges separately from the guest trial. See the [security model](SECURITY.md).
 
 ## Diagnose a failure
 

@@ -21,7 +21,57 @@ int main(int argc, char **argv) try {
   };
   int sends = 0;
   auto send = [&](const Packet &) { ++sends; };
-  if (test == "gap_recovery") {
+  if (test == "timer_jitter") {
+    // Stable 60 ms RTT interrupted by a 5 ms scheduling delay every 25th
+    // transmission. Lose three first attempts on the same trace.
+    int baseline_p95 = 0;
+    for (bool fast : {false, true}) {
+      Window path(1, 200ms, RetryPolicy::until_deadline, Feedback::extended,
+                  fast);
+      Queue queue;
+      std::multimap<Time, uint32_t> feedback;
+      std::vector<int> delays;
+      int retries = 0;
+      for (int tick = 0; tick < 40000; ++tick) {
+        const auto now = t + std::chrono::microseconds(100 * tick);
+        while (!feedback.empty() && feedback.begin()->first <= now) {
+          auto id = feedback.begin()->second;
+          feedback.erase(feedback.begin());
+          if (path.outstanding(id))
+            delays.push_back(tick - (int(id) - 1) * 50);
+          path.acknowledge({id, "", Kind::ack}, now);
+        }
+        if (tick < 15000 && tick % 50 == 0) {
+          Message m{
+              {unsigned(tick / 50 + 1), std::string(159, 'a'), Kind::reliable},
+              now + 2s,
+              1};
+          check(queue.push(m, now));
+        }
+        path.service(now, [&](const Packet &p) {
+          ++retries;
+          feedback.emplace(now + 60ms, p.id);
+        });
+        path.dispatch(
+            queue, now,
+            [&](const Packet &p) {
+              if (p.id % 100 != 0)
+                feedback.emplace(now + (p.id % 25 == 0 ? 65ms : 60ms), p.id);
+            },
+            Policy::fifo);
+      }
+      std::sort(delays.begin(), delays.end());
+      check(delays.size() == 300 && path.empty() && !queue.size());
+      std::cout << (fast ? "guarded" : "baseline") << " retries=" << retries
+                << " p95_ms=" << delays[284] / 10.0 << '\n';
+      if (fast) {
+        check(retries == 3 && delays[284] < baseline_p95);
+      } else {
+        baseline_p95 = delays[284];
+        check(retries > 3);
+      }
+    }
+  } else if (test == "gap_recovery") {
     for (bool fast : {false, true}) {
       for (bool reordered : {false, true}) {
         Window path(1, 200ms, RetryPolicy::until_deadline, Feedback::extended,

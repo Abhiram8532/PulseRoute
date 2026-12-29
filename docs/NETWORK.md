@@ -2,7 +2,7 @@
 
 Use [`pulse::Node`](../include/pulseroute/network.hpp) for two-way UDP messaging between Linux processes. A node owns one or two nonblocking sockets. It can initiate connections, accept clients when configured to listen, or do both. Each peer has its own queue, retransmission state, path measurements and receive history.
 
-**Use a trusted network.** The protocol carries plaintext. Address checks and session identifiers help reject unrelated or delayed datagrams. They do not authenticate a peer or prevent on-path manipulation. Keep the example server off the public Internet.
+**Use a trusted network or [require WireGuard](SECURITY.md).** The base protocol carries plaintext. Address checks and session identifiers help reject unrelated or delayed datagrams. They do not authenticate a peer or prevent on-path manipulation. Keep the example server off the public Internet.
 
 ## Try an exchange
 
@@ -100,6 +100,14 @@ The transport applies pacing and congestion limits before batching. A full trans
 Use `info(id)` to inspect current path addresses, join status, RTT, failure and recovery counters, queue statistics and transport outcomes. Each path reports `data_packets` and its `retry_packets` subset. These count dispatch attempts, exclude probes and reset with the session. Rebuild C++ consumers after the addition of this field. The [load driver](../benchmarks/STRESS.md) exercises the same API across processes and hosts. Route selection uses [Multipath](../benchmarks/MULTIPATH.md) with the configured queue policy. Optional replication requires priority at least 80, a reliable payload of at most 225 application bytes and sufficient time and credit on the alternate path. Each copy is acknowledged on its own path. Both share the same reassembly and duplicate history.
 
 `drained(id)` means no queued or pending reliable work remains. Expired and exhausted messages also leave the transport. Application-level success requires an application reply. `close(id)` immediately discards local state and sends a best-effort close on each joined path. A missed close is handled by inactivity timers. Destroying a node closes its sockets. A lost session does not guarantee exactly-once application behavior across reconnects.
+
+## Recovery and route selection
+
+The network CLIs enable `NetworkOptions{.scheduler = {.low_latency = true}}`. The library default preserves timeout-only recovery. Once an RTT sample is available, low-latency mode gives first transmissions a timeout of at least smoothed RTT plus the larger of 10 ms and twice the jitter estimate, capped at the maximum RTO. This protects a stable connection against short scheduling stalls. Probes, retries and explicit timer overrides keep their existing timers.
+
+When three distinct later first transmissions on the same path have been acknowledged, the window shortens the missing packet’s timer. It waits at least the larger of 5 ms, 1.125 times smoothed RTT and smoothed RTT plus twice the jitter estimate from the original send. It never extends the original timeout. Reordering can still cause an unnecessary retry. Ordinary pacing, expiry and congestion reduction rules apply.
+
+Enable `.predictive = true` for [forecast-based path selection](../benchmarks/MULTIPATH.md#predictive-routing-experiment). This dual-path mode also makes extra copies of critical packets conditional on primary risk. Leave `.replicate_critical` off when selecting it. Inspect `forecast_ms` and `recent_timeout` on each PathInfo.
 
 ## Verification
 

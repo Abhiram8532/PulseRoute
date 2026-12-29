@@ -80,6 +80,16 @@ void Window::track(const Message &m, Time now, unsigned prior_attempts,
     return;
   }
   auto rto = override_rto > 0ms ? override_rto : monitor_.rto();
+  // A converged RTO on a stable link can be just 1 ms above SRTT.
+  // Allow modest scheduling jitter before declaring an isolated loss.
+  // A genuine gap can still be detected independently by observe_gap().
+  if (low_latency_ && !probe && !prior_attempts && override_rto <= 0ms &&
+      monitor_.samples()) {
+    auto guard = std::chrono::duration<double, std::milli>(
+        monitor_.srtt_ms() + std::max(10.0, 2 * monitor_.jitter_ms()));
+    rto = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(guard), rto,
+                     NetworkMonitor::max_rto);
+  }
   pending_.emplace(m.packet.id,
                    Pending{m, now + rto, rto, flight, prior_attempts, probe});
 }

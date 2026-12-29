@@ -1,21 +1,21 @@
-# PulseRoute v1.1
+# PulseRoute v2.0
 
-PulseRoute now includes an installable C++20 client, weighted fair queueing and a five-policy benchmark dashboard.
+PulseRoute 2.0 adds two-way IPv4 and IPv6 sessions, live UDP telemetry, optional WireGuard enforcement and predictive two-path routing. The Linux package includes the client, echo server and load driver. The source package includes the C++20 library, Streamlit dashboard, tests and reproducible studies.
 
-## Changes
+## Highlights
 
-- Use `find_package(PulseRoute 1.1 CONFIG REQUIRED)` or embed the library with `add_subdirectory`. Both expose `PulseRoute::pulseroute`.
-- Connect a loopback client to a session receiver. A message can span up to 64 fragments, with independent acknowledgments, bounded reassembly and duplicate suppression.
-- Supply stream-specific replacement, priority, utility and lifetime settings. The client avoids retries that are predicted to arrive too late.
-- Compare five scheduling strategies across 150 trials and inspect 80 multipath trials. The original 200 simulation records remain unchanged.
-- Inspect RTT jitter and average queue delay in the sender's NET output.
+- Run `python3 scripts/demo.py` from source to see queue replacement, retry recovery, simulation replay and overload handling.
+- Select **Load tests** in the dashboard to compare recorded latency and live traffic. Use `benchmarks/stress.py` for larger runs.
+- Use `pulse::Node` for concurrent sessions, bounded reassembly, automatic reconnection, batched UDP and path failover. The network tools now use early loss recovery after three later acknowledgments.
+- Set `PULSE_WIREGUARD` on both network tools to require a configured kernel WireGuard device. Ordinary UDP remains plaintext. Run it only on trusted networks.
+- Try predictive routing with `benchmarks/paths.py --predictive`. Forecasting helped some scenarios and hurt others. It remains opt-in.
 
-## Compatibility
+## Upgrade
 
-The base v1 datagram format is unchanged. Applications using the session envelope must use session-aware receivers. Rebuild C++ consumers against the new headers and library. The four-policy benchmark remains the default for replay compatibility. Pass `--policies fifo priority edf adaptive wfq` to include all five.
+Rebuild C++ consumers against the new headers and library. Use `find_package(PulseRoute 2.0 CONFIG REQUIRED)`. The base PRTE frame and existing loopback envelope are unchanged. Both ends of a network session must speak the PN envelope. The original four routing modes remain the default benchmark matrix.
 
-## Artifacts
+## Downloads
 
-The source archive includes the C++ library, command-line tools, dashboard, documentation, tests and recorded data. The Linux x86-64 archive contains the executables and benchmark drivers for Ubuntu 24.04 and compatible systems. Verify both downloads with `sha256sum -c SHA256SUMS`. The original v1.0 report in the source tree describes the four-policy study.
+Use the Linux x86-64 archive on Ubuntu 24.04 or a compatible WSL 2 installation. Verify the two named archives with `sha256sum -c SHA256SUMS`. The Python environment in Requirements.txt is needed only for the dashboard and its checks.
 
-[Client API](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/docs/CLIENT.md) · [Benchmarks](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/benchmarks/README.md) · [Verification](https://github.com/Abhiram8532/PulseRoute/blob/v1.1/docs/VERIFICATION.md)
+[Technical report](https://github.com/Abhiram8532/PulseRoute/blob/v2.0/docs/PulseRoute-v2.0-Report.pdf) · [Security](https://github.com/Abhiram8532/PulseRoute/blob/v2.0/docs/SECURITY.md) · [Test methods](https://github.com/Abhiram8532/PulseRoute/blob/v2.0/docs/VERIFICATION.md)
