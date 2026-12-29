@@ -10,6 +10,7 @@ class NetworkMonitor {
   using Ms = std::chrono::milliseconds;
   Ms rto_;
   double last_ = 0, srtt_ = 0, variation_ = 0, jitter_ = 0;
+  double trend_ = 0, recent_timeout_ = 0;
   uint64_t samples_ = 0, timeouts_ = 0, confirmed_ = 0;
 
 public:
@@ -24,6 +25,7 @@ public:
     if (elapsed < Clock::duration::zero())
       throw std::invalid_argument("negative RTT");
     ++confirmed_;
+    recent_timeout_ *= 15.0 / 16;
     if (retransmitted)
       return; // Karn: cannot identify which attempt produced the ACK.
     const auto sample =
@@ -36,6 +38,7 @@ public:
       jitter_ += (std::abs(sample - last_) - jitter_) / 16;
     if (faster)
       jitter_ = std::abs(sample - last_);
+    trend_ = samples_ && !faster ? 0.75 * trend_ + 0.25 * (sample - last_) : 0;
     last_ = sample;
     if (!samples_ || faster) {
       srtt_ = last_;
@@ -49,7 +52,15 @@ public:
     rto_ =
         Ms{static_cast<Ms::rep>(std::ceil(std::clamp(estimate, 50.0, 5000.0)))};
   }
-  void on_timeout() { ++timeouts_; }
+  void on_timeout() {
+    ++timeouts_;
+    recent_timeout_ += (1 - recent_timeout_) / 16;
+  }
+  double recent_timeout() const { return recent_timeout_; }
+  // Extrapolate one sample. Limit the influence of a single RTT spike.
+  double forecast_ms() const {
+    return srtt_ + std::clamp(trend_, -0.25 * srtt_, 0.25 * srtt_);
+  }
   Ms rto() const { return rto_; }
   uint64_t samples() const { return samples_; }
   uint64_t timeouts() const { return timeouts_; }

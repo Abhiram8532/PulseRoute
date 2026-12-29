@@ -67,6 +67,7 @@ struct Peer {
         server(outgoing ? 0 : nonce()), started(now), heard(now),
         next_hello(now),
         transport(!dual                        ? Routing::primary
+                  : options.predictive         ? Routing::predictive
                   : options.replicate_critical ? Routing::redundant
                                                : Routing::adaptive,
                   options.policy, options.scheduler,
@@ -194,6 +195,8 @@ struct Node::Impl {
   Packet control_packet;
   Impl(Address local, NetworkOptions opts, std::optional<Address> alternate)
       : options(opts) {
+    if (opts.predictive && opts.replicate_critical)
+      throw std::invalid_argument("select one replication policy");
     if (!opts.max_peers || opts.idle_timeout < 1s || opts.idle_timeout > 24h ||
         opts.connect_timeout < 100ms || opts.connect_timeout > 24h ||
         opts.scheduler.max_wait < 0ms)
@@ -458,6 +461,8 @@ std::optional<PeerInfo> Node::info(PeerId peer) const {
     path.data_packets = p.sent[i];
     path.retry_packets = p.retries[i];
     path.srtt_ms = route.window.monitor().srtt_ms();
+    path.forecast_ms = route.window.monitor().forecast_ms();
+    path.recent_timeout = route.window.monitor().recent_timeout();
   }
   result.transport = p.transport.stats();
   result.queue = p.transport.queue().stats();

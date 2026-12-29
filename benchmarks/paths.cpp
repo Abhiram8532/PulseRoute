@@ -120,7 +120,7 @@ void run(Routing mode, unsigned seed, unsigned duration, bool alerts,
 int main(int argc, char **argv) try {
   if (argc < 6)
     throw std::invalid_argument("use benchmarks/paths.py");
-  auto mode = static_cast<Routing>(number(argv[1], 0, 3));
+  auto mode = static_cast<Routing>(number(argv[1], 0, 4));
   unsigned seed = number(argv[2], 0, 2147483647);
   unsigned duration = number(argv[3], 100, 60000);
   bool alerts = number(argv[4], 0, 1);

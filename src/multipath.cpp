@@ -44,6 +44,11 @@ Budget Multipath::budget(size_t i) const {
   auto b = path.window.budget();
   if (!path.window.monitor().samples())
     b.delay_ms = 10;
+  else if (mode_ == Routing::predictive) {
+    const auto &net = path.window.monitor();
+    b.delay_ms = (net.forecast_ms() + net.jitter_ms()) / 2;
+    b.timeout_ratio = net.recent_timeout();
+  }
   b.allow_retry = true;
   return b;
 }
@@ -219,7 +224,14 @@ void Multipath::poll_into(Time now, std::vector<Transmission> &out) {
     auto &other = routes_[j];
     auto alt = budget(j);
     const auto &original = d.message;
-    if (mode_ == Routing::redundant && enabled(j) && original.priority >= 80 &&
+    bool duplicate = mode_ == Routing::redundant;
+    if (mode_ == Routing::predictive) {
+      const auto primary = budget(i);
+      const auto retry_eta = primary.rto_ms + eta_ms(original, primary);
+      duplicate =
+          primary.timeout_ratio >= 0.03 || retry_eta > remaining(original, now);
+    }
+    if (duplicate && enabled(j) && original.priority >= 80 &&
         original.packet.data.size() <= 256 && other.up &&
         other.window.control().ready() <= now && fits(original, alt) &&
         eta_ms(original, alt) <= remaining(original, now)) {

@@ -57,4 +57,8 @@ python3 benchmarks/ablation.py --binary "$build/pulse_bench" --out "$out"
 for csv in ablation_runs.csv ablation_summary.csv; do
   diff -u "benchmarks/results/$csv" "$out/$csv"
 done
+python3 benchmarks/paths.py --binary "$build/pulse_paths" --predictive --out "$out/predictive"
+for csv in path_runs.csv path_summary.csv; do
+  diff -u "benchmarks/results/predictive/$csv" "$out/predictive/$csv"
+done
 echo "All published trial and summary CSVs match."

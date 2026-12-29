@@ -12,8 +12,24 @@ int main(int argc, char **argv) try {
   check(argc == 2);
   std::string_view test = argv[1];
   Time t{};
-  Multipath m(test == "replica" || test == "limits" ? Routing::redundant
-                                                    : Routing::adaptive);
+  if (test == "forecast") {
+    NetworkMonitor monitor(200ms);
+    monitor.on_ack(10ms, false);
+    monitor.on_ack(100ms, false);
+    const auto rising = monitor.forecast_ms();
+    check(rising > monitor.srtt_ms() && rising <= 1.25 * monitor.srtt_ms());
+    monitor.on_ack(1s, true);
+    check(monitor.forecast_ms() == rising);
+    monitor.on_timeout();
+    check(monitor.recent_timeout() > 0.03);
+    for (int i = 0; i < 20; ++i)
+      monitor.on_ack(10ms, false);
+    check(monitor.recent_timeout() < 0.03);
+    return 0;
+  }
+  Multipath m(test == "predictive"                    ? Routing::predictive
+              : test == "replica" || test == "limits" ? Routing::redundant
+                                                      : Routing::adaptive);
   auto probes = m.poll(t);
   check(probes.size() == 2 && probes[0].path == 0 && probes[1].path == 1);
   PathReceiver rx;
@@ -41,7 +57,23 @@ int main(int argc, char **argv) try {
   check(!m.route(0).window.monitor().samples());
   m.acknowledge(0, ack(probes[0]), t + 10ms);
   m.acknowledge(1, ack(probes[1]), t + 80ms);
-  if (test == "estimates") {
+  if (test == "predictive") {
+    m.submit(msg, t + 100ms);
+    auto safe = m.poll(t + 100ms);
+    check(safe.size() == 1 && safe[0].path == 0);
+    m.acknowledge(0, ack(safe[0]), t + 110ms);
+    msg.packet.id = 2;
+    msg.deadline = t + 170ms;
+    m.submit(msg, t + 120ms);
+    auto tight = m.poll(t + 120ms);
+    check(tight.size() == 2 && tight[1].reason == Reason::replica);
+    m.acknowledge(0, ack(tight[0]), t + 130ms);
+    msg.packet.id = 3;
+    msg.deadline = t + 155ms;
+    m.submit(msg, t + 140ms);
+    check(m.poll(t + 140ms).size() == 1); // Alternate cannot arrive on time.
+    check(m.stats().replicas == 1);
+  } else if (test == "estimates") {
     check(m.route(0).window.monitor().srtt_ms() == 10 &&
           m.route(1).window.monitor().srtt_ms() == 80);
     msg.deadline = t + 120ms;

@@ -4,7 +4,7 @@
 #include <set>
 
 namespace pulse {
-enum class Routing { primary, secondary, adaptive, redundant };
+enum class Routing { primary, secondary, adaptive, redundant, predictive };
 enum class Reason { original, retry, replica, probe };
 struct Transmission {
   size_t path;

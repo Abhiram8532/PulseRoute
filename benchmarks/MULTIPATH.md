@@ -70,3 +70,19 @@ The original single-path sender and receiver remain compatible. The multipath dr
 Every enabled path attempts a 13-byte probe every 250 ms when credit permits, with one probe outstanding. The initial timeout is 800 ms. After a sample, the timeout is twice the path RTO clamped to 150–2,000 ms. Two consecutive probe timeouts suspend application sends. The next successful probe restores the path. Probes update RTT independently of short application deadlines and do not increase the window on success.
 
 For each ready path the queue proposes an eligible message. The sender weighs utility per byte, remaining time, serialization, half the smoothed RTT, timeout history and window occupancy. It may defer an infeasible choice if the alternate path can finish pacing and still make the deadline. Reliable retries take precedence, with a penalty on the previous path and a maximum of three logical retries. Only the redundant mode may immediately copy a reliable message with priority at least 80 and payload up to 256 bytes. The second path must have pacing and congestion credit and a feasible arrival estimate.
+
+## Predictive routing experiment
+
+Use `NetworkOptions{.predictive = true}` with a second path or select `Routing::predictive` on the multipath controller. The two replication options are mutually exclusive. Single-path peers continue to use the primary path.
+
+The estimator smooths successive clean RTT differences with weight 1/4 and adds this trend to the smoothed RTT, limiting the correction to ±25%. Path ranking uses half the resulting forecast plus half the measured jitter as the delay estimate. Each timeout updates a recent failure estimate toward one with weight 1/16. ACKs decay it toward zero. This measures transport outcomes, including lost ACKs.
+
+A critical message may receive a second copy when the recent estimate reaches 3% or the primary path cannot fit a timeout and another transmission before expiry. Both routes must satisfy the existing size, priority, pacing and credit constraints for the copy. The alternate must still have time to deliver.
+
+```bash
+python3 benchmarks/paths.py --binary build/release/pulse_paths --predictive --out build/predictive
+```
+
+[100 simulation rows](results/predictive/path_runs.csv) · [Five-policy summary](results/predictive/path_summary.csv)
+
+The first four modes replay the earlier 80 trials. The additional 20 use the same seeds, timing and cases. On lossy alerts, predictive and fixed replication each delivered 243 of 250 on time with 46 extra copies per run on average. The deadlines were too short for a retry. On the outage profile, predictive routing improved timely utility from 76.04% to 76.24% but reduced timely brake delivery from 86% to 85.6%. On asymmetric links, timely brake delivery fell from 44% to 40.8%. Keep ordinary adaptive routing as the default. The study does not establish an overall advantage for forecasting.

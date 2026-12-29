@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--mode', choices=['sim', 'loopback', 'netem'], default='sim')
     parser.add_argument('--scenarios', nargs='+', choices=SCENARIOS)
     parser.add_argument('--seeds', nargs='+', type=int, default=[11, 23, 37, 53, 71])
+    parser.add_argument('--predictive', action='store_true', help='Include the risk-based fifth policy')
     parser.add_argument('--duration-ms', type=int, default=5000)
     args = parser.parse_args()
     if not 100 <= args.duration_ms <= 60000:
@@ -65,9 +66,10 @@ def main():
             parser.error('scheduled outage requires simulation')
         cases.pop('outage', None)
         check_capabilities()
+    modes = [*MODES, "predictive"] if args.predictive else MODES
     runs, summary = [], []
     for case, pair in cases.items():
-        for mode, policy in enumerate(MODES):
+        for mode, policy in enumerate(modes):
             key = dict(mode=args.mode, scenario=case, routing=policy,
                        duration_ms=args.duration_ms, drain_ms=1000)
             group = []

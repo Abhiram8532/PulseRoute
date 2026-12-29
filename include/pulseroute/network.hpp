@@ -22,6 +22,7 @@ struct NetworkOptions {
   SchedulerOptions scheduler{};
   // A configured interface is mandatory on every socket when selected.
   std::optional<std::string> wireguard{};
+  bool predictive = false; // Dual-path ranking and risk-based replication.
 };
 
 enum class EventType { connected, message, reconnecting, timed_out, closed };
@@ -37,6 +38,7 @@ struct PathInfo {
   unsigned failures = 0, recoveries = 0;
   uint64_t data_packets = 0;
   double srtt_ms = 0;
+  double forecast_ms = 0, recent_timeout = 0;
   uint64_t retry_packets = 0; // Subset of data_packets, excluding probes.
 };
 struct PeerInfo {
