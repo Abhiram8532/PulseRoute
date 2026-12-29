@@ -77,7 +77,9 @@ void run(Address server, Workload w) {
   for (int i = 4; i < w.bytes; ++i)
     payload[i] = char(i);
   Node client({server.ip.find(':') == std::string::npos ? "0.0.0.0" : "::", 0},
-              {.reconnect = false, .policy = Policy::adaptive_v2});
+              {.reconnect = false,
+               .policy = Policy::adaptive_v2,
+               .wireguard = wireguard_interface()});
   std::vector<PeerId> peers;
   std::vector<int> replies(w.peers);
   const auto opening = Clock::now();

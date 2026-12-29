@@ -20,6 +20,8 @@ struct NetworkOptions {
   std::chrono::milliseconds connect_timeout{10000};
   Policy policy = Policy::adaptive;
   SchedulerOptions scheduler{};
+  // A configured interface is mandatory on every socket when selected.
+  std::optional<std::string> wireguard{};
 };
 
 enum class EventType { connected, message, reconnecting, timed_out, closed };

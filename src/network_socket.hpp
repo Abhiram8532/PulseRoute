@@ -34,7 +34,8 @@ private:
   UdpAddress local_;
 
 public:
-  explicit UdpSocket(const Address &address);
+  explicit UdpSocket(const Address &address,
+                     const std::optional<std::string> &wireguard = {});
   UdpSocket(const UdpSocket &) = delete;
   UdpSocket &operator=(const UdpSocket &) = delete;
   ~UdpSocket();

@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cstring>
+#include <linux/rtnetlink.h>
+#include <net/if.h>
 #include <system_error>
 #include <unistd.h>
 
@@ -10,6 +12,69 @@ namespace {
 void checked(int result, const char *operation) {
   if (result < 0)
     throw std::system_error(errno, std::generic_category(), operation);
+}
+// Resolve the bound device, then require the kernel's link kind. A name like
+// "wg0" alone says nothing about how the host protects the traffic.
+void bind_wireguard(int fd, const std::string &name) {
+  if (name.empty() || name.size() >= IFNAMSIZ || name.find('\0') != name.npos)
+    throw std::invalid_argument("invalid WireGuard interface");
+  checked(setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name.c_str(),
+                     name.size() + 1),
+          "bind WireGuard device");
+  int index = 0;
+  socklen_t length = sizeof(index);
+  checked(getsockopt(fd, SOL_SOCKET, SO_BINDTOIFINDEX, &index, &length),
+          "get bound interface");
+  if (!index)
+    throw std::runtime_error("socket is not bound to a device");
+
+  struct LinkQuery {
+    nlmsghdr header{};
+    ifinfomsg link{};
+  } query;
+  query.header.nlmsg_len = NLMSG_LENGTH(sizeof(ifinfomsg));
+  query.header.nlmsg_type = RTM_GETLINK;
+  query.header.nlmsg_flags = NLM_F_REQUEST;
+  query.header.nlmsg_seq = 1;
+  query.link.ifi_index = index;
+  struct Handle {
+    int netlink;
+    ~Handle() { close(netlink); }
+  } route{socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE)};
+  checked(route.netlink, "open NETLINK_ROUTE");
+  sockaddr_nl kernel{};
+  kernel.nl_family = AF_NETLINK;
+  checked(sendto(route.netlink, &query, query.header.nlmsg_len, 0,
+                 reinterpret_cast<sockaddr *>(&kernel), sizeof(kernel)),
+          "query link kind");
+  alignas(nlmsghdr) char buffer[16384];
+  sockaddr_nl sender{};
+  length = sizeof(sender);
+  int n = recvfrom(route.netlink, buffer, sizeof(buffer), 0,
+                   reinterpret_cast<sockaddr *>(&sender), &length);
+  checked(n, "receive link kind");
+  auto *header = reinterpret_cast<nlmsghdr *>(buffer);
+  if (!sender.nl_pid && NLMSG_OK(header, n) &&
+      header->nlmsg_type == RTM_NEWLINK &&
+      header->nlmsg_len >= NLMSG_LENGTH(sizeof(ifinfomsg))) {
+    auto *info = static_cast<ifinfomsg *>(NLMSG_DATA(header));
+    int bytes = IFLA_PAYLOAD(header);
+    for (auto *attr = IFLA_RTA(info); RTA_OK(attr, bytes);
+         attr = RTA_NEXT(attr, bytes)) {
+      if ((attr->rta_type & NLA_TYPE_MASK) != IFLA_LINKINFO)
+        continue;
+      int size = RTA_PAYLOAD(attr);
+      for (auto *part = static_cast<rtattr *>(RTA_DATA(attr));
+           RTA_OK(part, size); part = RTA_NEXT(part, size)) {
+        constexpr char kind[] = "wireguard";
+        if (info->ifi_index == index && part->rta_type == IFLA_INFO_KIND &&
+            RTA_PAYLOAD(part) == sizeof(kind) &&
+            !std::memcmp(RTA_DATA(part), kind, sizeof(kind)))
+          return;
+      }
+    }
+  }
+  throw std::runtime_error("expected a kernel WireGuard interface");
 }
 // A route outage or a full datagram buffer counts as a lost attempt.
 // The other socket and unrelated sessions must keep making progress.
@@ -64,11 +129,15 @@ bool UdpAddress::operator==(const UdpAddress &other) const {
          IN6_ARE_ADDR_EQUAL(&a.sin6_addr, &b.sin6_addr);
 }
 
-UdpSocket::UdpSocket(const Address &address) : local_(address) {
+UdpSocket::UdpSocket(const Address &address,
+                     const std::optional<std::string> &wireguard)
+    : local_(address) {
   const int family = local_.address.ss_family;
   fd_ = socket(family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   checked(fd_, "socket");
   try {
+    if (wireguard)
+      bind_wireguard(fd_, *wireguard);
     const int one = 1;
     if (family == AF_INET6)
       checked(setsockopt(fd_, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof(one)),

@@ -109,6 +109,8 @@ if(BUILD_TESTING)
   add_test(NAME end_to_end COMMAND demo)
   set_tests_properties(end_to_end PROPERTIES TIMEOUT 10)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME secure_device COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/secure.py $<TARGET_FILE:pulse_node>)
   foreach(scenario IN ITEMS fragment fanout overload retry blackout corrupt report limits archive)
     add_test(NAME stress_${scenario} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_checks.py $<TARGET_FILE_DIR:pulse_load> ${scenario})

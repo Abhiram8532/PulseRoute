@@ -15,9 +15,10 @@ int main(int argc, char **argv) try {
         "pulse_node serve IP PORT | pulse_node request IP PORT TEXT");
   Address target{argv[2], uint16_t(number(argv[3], serve ? 0 : 1, 65535))};
   Address any{target.ip.find(':') == std::string::npos ? "0.0.0.0" : "::", 0};
-  Node node(
-      serve ? target : any,
-      {.listen = serve, .reconnect = false, .policy = Policy::adaptive_v2});
+  Node node(serve ? target : any, {.listen = serve,
+                                   .reconnect = false,
+                                   .policy = Policy::adaptive_v2,
+                                   .wireguard = wireguard_interface()});
   PeerId peer = 0;
   if (serve)
     std::cout << "READY " << node.local().port << std::endl;

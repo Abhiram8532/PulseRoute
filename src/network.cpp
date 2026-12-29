@@ -198,9 +198,9 @@ struct Node::Impl {
         opts.connect_timeout < 100ms || opts.connect_timeout > 24h ||
         opts.scheduler.max_wait < 0ms)
       throw std::invalid_argument("invalid network limits");
-    sockets[0] = std::make_unique<UdpSocket>(local);
+    sockets[0] = std::make_unique<UdpSocket>(local, opts.wireguard);
     if (alternate)
-      sockets[1] = std::make_unique<UdpSocket>(*alternate);
+      sockets[1] = std::make_unique<UdpSocket>(*alternate, opts.wireguard);
   }
   UdpSocket &socket(size_t path) const {
     if (!sockets.at(path))
