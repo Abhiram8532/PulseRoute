@@ -1,4 +1,4 @@
-"""Smoke-test network sessions and both benchmark drivers on a disposable Linux NetEm host."""
+"""Exercise network sessions and benchmark drivers on a disposable Linux NetEm host."""
 import csv
 from pathlib import Path
 import subprocess
@@ -51,8 +51,35 @@ def network_sessions():
         echo(binary, "2001:db8::1", *prefixes)
 
 
+def stress_trials():
+    # Use the same public benchmark runner as a local or remote trial. The
+    # namespace lab applies impairments to both requests and responses.
+    for profile, cases in (("ideal", ["concurrent", "overload"]),
+                           ("jitter", ["steady", "fragment"]),
+                           ("moderate", ["steady"])):
+        folder = ROOT / "build/netem" / profile
+        subprocess.run([sys.executable, ROOT / "benchmarks/stress.py",
+                        "--netem", profile, "--cases", *cases,
+                        "--duration-ms", "1500", "--out", folder],
+                       check=True, timeout=60)
+        with (folder / "stress_runs.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        if [r["case"] for r in rows] != cases:
+            raise AssertionError("missing NetEm workload")
+        for row in rows:
+            if (row["mode"] != "netem" or row["profile"] != profile
+                    or not int(row["echoed"]) or not int(row["min_peer_echoes"])):
+                raise AssertionError(row)
+            if row["case"] == "overload" and not int(row["full"]):
+                raise AssertionError("queue never reached capacity")
+            print("NetEm", profile, row["case"], "echoes", row["echoed"],
+                  "of", row["planned"], "p95 ms", row["p95_ms"],
+                  "client retries", row["retry_packets"], flush=True)
+
+
 if __name__ == "__main__":
     network_sessions()
+    stress_trials()
     with tempfile.TemporaryDirectory() as tmp:
         trial(Path(tmp))
         trial(Path(tmp), blackout=True)

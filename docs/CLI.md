@@ -15,6 +15,8 @@ For a two-process demo, run `build/release/receiver 9000`. Once it prints `READY
 
 Current `main` artifacts also include `pulse_node`. In separate terminals, run `build/release/pulse_node serve 127.0.0.1 9000` and `build/release/pulse_node request 127.0.0.1 9000 "hello"`. The client checks and prints the echo. Stop the server with Ctrl+C. See the [network guide](https://github.com/Abhiram8532/PulseRoute/blob/main/docs/NETWORK.md) for remote use.
 
+Use `python3 benchmarks/stress.py --cases steady concurrent fragment fanout overload` for the current two-process UDP load suite. See [the stress guide](../benchmarks/STRESS.md) for two-host tests and result definitions.
+
 Run experiments from the extraction directory. Each command replaces its own output CSVs.
 
 ```bash

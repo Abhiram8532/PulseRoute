@@ -53,7 +53,7 @@ struct Peer {
   // join a dual-stack listener's second socket as its own route zero.
   std::array<size_t, 2> socket_index{0, 1};
   std::array<bool, 2> joined{};
-  std::array<uint64_t, 2> sent{};
+  std::array<uint64_t, 2> sent{}, retries{};
   Time started, heard, next_hello;
   std::chrono::milliseconds backoff{100};
   unsigned reconnects = 0;
@@ -337,6 +337,8 @@ struct Node::Impl {
       else {
         tx.packet.data[4] = char(p.flags(tx.path));
         ++p.sent[tx.path];
+        if (tx.reason == Reason::retry)
+          ++p.retries[tx.path];
       }
       socket(p.socket_index[tx.path]).enqueue(*p.remote[tx.path], tx.packet);
     }
@@ -454,6 +456,7 @@ std::optional<PeerInfo> Node::info(PeerId peer) const {
     path.failures = route.failures;
     path.recoveries = route.recoveries;
     path.data_packets = p.sent[i];
+    path.retry_packets = p.retries[i];
     path.srtt_ms = route.window.monitor().srtt_ms();
   }
   result.transport = p.transport.stats();

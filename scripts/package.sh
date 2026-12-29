@@ -7,8 +7,9 @@ if [[ $(uname -sm) != "Linux x86_64" ]]; then
   echo "Packaging requires Linux x86_64" >&2
   exit 1
 fi
-tar -czf "build/$archive" docs/CLI.md benchmarks/{run,paths,lab,ablation}.py \
-  build/release/{sender,receiver,demo,session_example,pulse_node,pulse_bench,pulse_paths}
+tar -czf "build/$archive" docs/CLI.md benchmarks/STRESS.md benchmarks/{run,paths,lab,ablation,stress}.py \
+  benchmarks/results/{,soak/}stress_{runs,summary}.csv \
+  build/release/{sender,receiver,demo,session_example,pulse_node,pulse_load,pulse_bench,pulse_paths}
 (
   cd build
   sha256sum "$archive" > "$archive.sha256"
@@ -23,5 +24,6 @@ python3 tests/processes.py "$stage/build/release" processes
 cd "$stage"
 build/release/demo
 build/release/session_example
+python3 benchmarks/stress.py --cases steady --duration-ms 250 --out build/stress
 python3 benchmarks/run.py --binary build/release/pulse_bench --seeds 11 --duration-ms 200 --scenarios ideal
 python3 benchmarks/paths.py --binary build/release/pulse_paths --seeds 11 --duration-ms 200 --scenarios outage

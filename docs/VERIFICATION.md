@@ -1,6 +1,6 @@
 # Verification and delivery
 
-[PulseRoute CI](../.github/workflows/ci.yml) runs on pushes to main, pull requests targeting main and manual dispatch. The Ubuntu 24.04 runner uses Python 3.12, GCC, CMake and Ninja. The workflow has read-only repository access. The standard suite uses simulations and loopback sockets without privileges. A separate main-branch check runs [NetEm](../tests/netem.py) in isolated network and mount namespaces on the disposable GitHub runner. It verifies concurrent IPv4 and IPv6 echo exchanges on separate virtual hosts, delivery, a total blackout and independent feedback on both paths. Pull requests skip this privileged step.
+[PulseRoute CI](../.github/workflows/ci.yml) runs on pushes to main, pull requests targeting main and manual dispatch. The Ubuntu 24.04 runner uses Python 3.12, GCC, CMake and Ninja. The workflow has read-only repository access. The standard suite uses simulations and loopback sockets without privileges. A separate main-branch check runs [NetEm](../tests/netem.py) in isolated network and mount namespaces on the disposable GitHub runner. It verifies concurrent IPv4 and IPv6 echo exchanges on separate virtual hosts, delivery, a total blackout and independent feedback on both paths. [Load tests](../benchmarks/STRESS.md) also run five workloads across three NetEm profiles. The separate `PulseRoute-netem-<commit>` artifact contains run and summary CSVs for 14 days. Pull requests skip the privileged step.
 
 ## Reproduce a run on WSL 2
 
@@ -21,12 +21,12 @@ The two build directories are independent. The default compile parallelism is tw
 
 | Stage | What must pass |
 |---|---|
-| Release | 79 CTest cases including [UDP batching](../tests/batch.cpp), [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
+| Release | 88 CTest cases including [UDP stress tests](../tests/load_checks.py), [UDP batching](../tests/batch.cpp), [network sessions](NETWORK.md#verification), codec, queues, timing, congestion, relay loss, failure recovery and process behavior |
 | Dashboard | Eight checks covering data, aggregates, charts, filters, exports and a live six-policy UDP run |
 | Replay | 180 scheduling and 80 multipath trials plus the 1,440-run scheduler study reproduce all 11 deterministic CSVs byte for byte. The study reuses the five dashboard seeds |
 | UDP demo | Run two live UDP examples and match all 60 simulation rows for the dynamic, outage and lossy-alert scenarios |
-| Sanitizers | The same 79 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
-| Package | Verify the checksum, extract the archive and run the demo, session example, concurrent network clients, sender, receiver and both benchmark drivers |
+| Sanitizers | The same 88 CTest cases with AddressSanitizer, leak detection and UndefinedBehaviorSanitizer |
+| Package | Verify the checksum, extract the archive and run the demo, session example, concurrent network clients, sender, receiver and all three benchmark drivers |
 
 A separate CMake project compiles and runs against the installed package. The dashboard test skips its live case when run alone without a benchmark executable. The full release stage builds that executable first. Simulation output goes to `build/release/replay`. Host-dependent resource measurements in `profile.csv` and real UDP timings are excluded from the byte comparison. The dashboard checks the published host measurements against the trial keys.
 

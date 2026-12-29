@@ -4,6 +4,8 @@
 
 The [C++ performance comparison](PERFORMANCE.md) measures CPU cost, allocation traffic, UDP calls and throughput on a real host.
 
+The [UDP load and stress suite](STRESS.md) uses the network API across separate processes. It includes a two-host runner, Linux NetEm profiles and measured overload behavior.
+
 ## Original results
 
 Mean percentage of offered utility delivered on time across five paired seeds. Larger values are better. These are discrete-event simulation results with shared pacing, retry and congestion logic and a synthetic workload.

@@ -35,6 +35,7 @@ struct PathInfo {
   unsigned failures = 0, recoveries = 0;
   uint64_t data_packets = 0;
   double srtt_ms = 0;
+  uint64_t retry_packets = 0; // Subset of data_packets, excluding probes.
 };
 struct PeerInfo {
   State state;

@@ -1,0 +1,2 @@
+mode,ip_version,profile,case,peers,payload_bytes,hz,burst,duration_ms,deadline_ms,drain_ms,runs,planned,skipped,accepted,full,echoed,missing,timely,data_packets,retry_packets,queue_expired,echo_ratio,timely_ratio,min_peer_echoes,runs_with_echoes,median_goodput_mbps,median_p50_ms,median_p95_ms,median_p99_ms,median_cpu_ms,median_peak_rss_kib
+loopback,4,,concurrent,16,512,100,1,60000,200,2500,1,96000,0,96000,0,96000,0,95159,96100,100,0,1.0,0.99124,6000,1,6.553479,2.78698,32.083807,157.472049,10720.01366,12364
