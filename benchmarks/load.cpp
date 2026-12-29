@@ -79,6 +79,7 @@ void run(Address server, Workload w) {
   Node client({server.ip.find(':') == std::string::npos ? "0.0.0.0" : "::", 0},
               {.reconnect = false,
                .policy = Policy::adaptive_v2,
+               .scheduler = {.low_latency = true},
                .wireguard = wireguard_interface()});
   std::vector<PeerId> peers;
   std::vector<int> replies(w.peers);

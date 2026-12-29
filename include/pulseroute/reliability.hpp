@@ -15,6 +15,7 @@ class Window {
     unsigned retries;
     bool probe;
     bool suppressed = false;
+    unsigned later_acks = 0;
   };
   std::map<uint32_t, Pending> pending_;
   std::multimap<Time, Congestion::Flight> unconfirmed_;
@@ -23,6 +24,8 @@ class Window {
   NetworkMonitor monitor_;
   Congestion control_;
   bool extended_;
+  bool low_latency_;
+  void observe_gap(const Congestion::Flight &acked, Time now);
   std::map<uint32_t, Congestion::Flight> history_;
   Time probe_due_ = Time::min();
   uint32_t sequence_ = 0;
@@ -41,10 +44,10 @@ public:
   uint64_t dispatched = 0;
   Window(unsigned limit, std::chrono::milliseconds rto,
          RetryPolicy policy = RetryPolicy::until_deadline,
-         Feedback feedback = Feedback::deadline)
+         Feedback feedback = Feedback::deadline, bool low_latency = false)
       : limit_(limit), policy_(policy), monitor_(rto),
         control_(feedback == Feedback::extended),
-        extended_(feedback == Feedback::extended) {}
+        extended_(feedback == Feedback::extended), low_latency_(low_latency) {}
   // Call only with traffic waiting. The returned packet is charged and ready
   // for immediate transmission. Reserve IDs with bit 31 set for these probes.
   std::optional<Packet> probe(Time now, std::string_view payload);

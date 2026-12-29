@@ -46,6 +46,7 @@ struct SchedulerOptions {
   std::chrono::milliseconds max_wait{100};
   unsigned fairness_interval = 16; // Zero disables age-based service.
   bool decay = true;
+  bool low_latency = false;     // Enable gap-based recovery in Multipath.
   bool fixed_estimates = false; // Freeze ranking inputs for comparison studies.
 };
 struct Message {

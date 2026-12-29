@@ -21,7 +21,40 @@ int main(int argc, char **argv) try {
   };
   int sends = 0;
   auto send = [&](const Packet &) { ++sends; };
-  if (test == "additive") {
+  if (test == "gap_recovery") {
+    for (bool fast : {false, true}) {
+      for (bool reordered : {false, true}) {
+        Window path(1, 200ms, RetryPolicy::until_deadline, Feedback::extended,
+                    fast);
+        for (unsigned id : {40, 30, 20, 10}) {
+          auto m = packet(id);
+          m.deadline = t + 100ms;
+          path.track(m, t);
+        }
+        for (unsigned id : {30, 30, 20})
+          path.acknowledge({id, "", Kind::ack}, t + 20ms);
+        check(path.next() ==
+              t + 100ms); // Duplicate ACKs cannot trigger recovery.
+        path.acknowledge({10, "", Kind::ack}, t + 20ms);
+        path.service(t + 21ms, send);
+        check(!sends);
+        if (reordered)
+          path.acknowledge({40, "", Kind::ack}, t + 22ms);
+        path.service(t + 26ms, [&](const Packet &p) {
+          check(p.id == 40);
+          ++sends;
+        });
+        check(sends == int(fast && !reordered));
+        check(path.control().reductions() == unsigned(sends));
+        if (sends)
+          path.acknowledge({40, "", Kind::ack}, t + 46ms);
+        path.service(t + 100ms, send);
+        check(path.expired == unsigned(!reordered && !fast));
+        check(path.control().inflight() == 0);
+        sends = 0;
+      }
+    }
+  } else if (test == "additive") {
     for (unsigned i = 1; i <= 4; ++i)
       w.track(packet(i), t);
     check(c.available() == 0);

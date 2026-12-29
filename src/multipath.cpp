@@ -29,10 +29,11 @@ Multipath::Multipath(Routing mode, Policy policy, SchedulerOptions options,
       probe_payload_(std::move(probe_payload)) {
   if (probe_payload_.empty() || probe_payload_.size() > max_payload)
     throw std::invalid_argument("invalid probe size");
-  if (policy_ == Policy::adaptive_v2)
-    for (auto &r : routes_)
-      r.window =
-          Window(0, 200ms, RetryPolicy::until_deadline, Feedback::extended);
+  for (auto &r : routes_)
+    r.window = Window(0, 200ms, RetryPolicy::until_deadline,
+                      policy_ == Policy::adaptive_v2 ? Feedback::extended
+                                                     : Feedback::deadline,
+                      options.low_latency);
 }
 bool Multipath::enabled(size_t i) const {
   return joined_[i] &&

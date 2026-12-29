@@ -18,6 +18,7 @@ int main(int argc, char **argv) try {
   Node node(serve ? target : any, {.listen = serve,
                                    .reconnect = false,
                                    .policy = Policy::adaptive_v2,
+                                   .scheduler = {.low_latency = true},
                                    .wireguard = wireguard_interface()});
   PeerId peer = 0;
   if (serve)

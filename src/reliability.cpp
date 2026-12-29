@@ -113,6 +113,23 @@ Time Window::wake(const Queue &q, Time application_ready, Policy policy) {
     when = std::min(when, std::max(application_ready, control_.ready()));
   return when;
 }
+// Three separately acknowledged, later transmissions indicate a gap.
+// Use the send serial, not the application ID or the scheduled order. Allow
+// a reordering interval and leave timeout accounting to update(), so an ACK
+// in the same receive batch can still cancel the loss signal.
+void Window::observe_gap(const Congestion::Flight &acked, Time now) {
+  const auto srtt = monitor_.srtt_ms();
+  auto guard = std::chrono::duration<double, std::milli>(
+      std::max({5.0, 1.125 * srtt, srtt + 2 * monitor_.jitter_ms()}));
+  for (auto &[id, older] : pending_) {
+    if (!older.flight || older.probe || older.retries ||
+        older.flight->serial >= acked.serial || ++older.later_acks != 3)
+      continue;
+    const auto earliest =
+        older.flight->sent + std::chrono::ceil<Clock::duration>(guard);
+    older.due = std::min(older.due, std::max(earliest, now));
+  }
+}
 void Window::acknowledge(const Packet &packet, Time now) {
   if (packet.kind != Kind::ack)
     return;
@@ -132,6 +149,8 @@ void Window::acknowledge(const Packet &packet, Time now) {
   } else {
     if (p.flight) {
       monitor_.on_ack(now - p.flight->sent, p.retries != 0, extended_);
+      if (low_latency_ && !p.probe && !p.retries)
+        observe_gap(*p.flight, now);
       if (p.probe)
         control_.release(*p.flight);
       else
